@@ -37,9 +37,15 @@ export function resultFromRun(raw: RunData, monitored?: boolean): RunResult {
   const content = (format: string) => firstContent(output[format]) || firstContent(scrape[format]);
   const links: any[] = output.links || scrape.links || [];
 
+  const notices = Array.isArray(raw.notices) ? raw.notices : Array.isArray(output._notices) ? output._notices : [];
+
   return new RunResult({
     runId: raw.runId,
     status: raw.status,
+    notices,
+    isTruncated: typeof raw.isTruncated === 'boolean'
+      ? raw.isTruncated
+      : notices.some((notice: any) => notice && notice.truncated === true),
     hasChanges: Boolean(raw.hasChanges),
     changedFormats: output._comparison?.changedFormats || [],
     data: {
@@ -50,6 +56,7 @@ export function resultFromRun(raw: RunData, monitored?: boolean): RunResult {
       text: content('text'),
       markdown: content('markdown'),
       html: content('html'),
+      rawHtml: content('rawHtml'),
       summary: content('summary'),
       promptResult: firstContent(output.promptResult) ?? null,
       links: links.map((link) => (link && typeof link === 'object' && 'url' in link ? link.url : link)),

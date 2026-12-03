@@ -8,7 +8,7 @@
 
 export type RobotType = 'extract' | 'scrape' | 'crawl' | 'search' | 'doc-extract' | 'doc-parse';
 export type RobotMode = 'normal' | 'bulk';
-export type Format = 'markdown' | 'html' | 'text' | 'links' | 'summary' | 'screenshot-visible' | 'screenshot-fullpage';
+export type Format = 'markdown' | 'html' | 'rawHtml' | 'text' | 'links' | 'summary' | 'screenshot-visible' | 'screenshot-fullpage';
 export type DocumentFormat = 'markdown' | 'html' | 'links' | 'summary';
 export type RunStatus = 'running' | 'queued' | 'success' | 'failed' | 'aborting' | 'aborted';
 export type TimeUnit = 'MINUTES' | 'HOURS' | 'DAYS' | 'WEEKS' | 'MONTHS';
@@ -18,12 +18,106 @@ export type WebhookEvent = 'run_completed' | 'run_failed';
 export type PaginationType = 'scrollDown' | 'scrollUp' | 'clickNext' | 'clickLoadMore' | 'none';
 
 export const SCRAPE_FORMATS: Format[] = [
-  'markdown', 'html', 'text', 'links', 'summary', 'screenshot-visible', 'screenshot-fullpage',
+  'markdown', 'html', 'rawHtml', 'text', 'links', 'summary', 'screenshot-visible', 'screenshot-fullpage',
 ];
 export const DOCUMENT_FORMATS: DocumentFormat[] = ['markdown', 'html', 'links', 'summary'];
 export const WEBHOOK_EVENTS: WebhookEvent[] = ['run_completed', 'run_failed'];
 /** Maxun Cloud. Self-hosted users set `baseUrl` or MAXUN_BASE_URL. */
 export const DEFAULT_BASE_URL = 'https://app.maxun.dev/api/sdk/';
+
+// ======================
+// Page options
+// ======================
+
+/** A cookie to set before the page loads. `domain` defaults to the target URL's host. */
+export interface PageCookie {
+  name: string;
+  value: string;
+  domain?: string;
+  path?: string;
+}
+
+/**
+ * How each page is loaded and cleaned. Sent to the server as `scrapeOptions`.
+ * Everything is optional; leaving it out keeps the default behaviour.
+ *
+ * Server limits (checked by the SDK before sending): `waitFor` 0-60000 ms,
+ * `timeout` 1000-120000 ms (default 30000), `waitForSelector` and each
+ * include/exclude selector at most 500 characters, at most 50 selectors per
+ * list, at most 50 headers (values up to 4096 characters; Host,
+ * Content-Length and Cookie are not allowed, use `cookies`), at most 100 cookies.
+ */
+export interface PageOptions {
+  /** Keep only the page's main content (default true). false keeps headers, navs and footers. */
+  onlyMainContent?: boolean;
+  /** Extra milliseconds to wait after the page is ready (0-60000). */
+  waitFor?: number;
+  /** CSS selector to wait for before capturing (at most 500 characters). */
+  waitForSelector?: string;
+  /** Navigation timeout in milliseconds (1000-120000, default 30000). */
+  timeout?: number;
+  /** CSS selectors; when given, only these elements are kept for html/markdown. */
+  includeTags?: string[];
+  /** CSS selectors to remove before producing html/markdown. */
+  excludeTags?: string[];
+  /** Extra HTTP headers. Host, Content-Length and Cookie are not allowed. */
+  headers?: Record<string, string>;
+  /** Cookies to set before loading the page. */
+  cookies?: PageCookie[];
+  /** Block requests to common ad and tracker hosts. */
+  blockAds?: boolean;
+}
+
+/** Page options for a single-page scrape: everything in `PageOptions`, plus `mobile`. */
+export interface ScrapePageOptions extends PageOptions {
+  /** Load the page with a mobile viewport (390x844) and a mobile user agent. */
+  mobile?: boolean;
+}
+
+/** Keys allowed in `PageOptions` (crawl and search). */
+export const PAGE_OPTION_KEYS: Array<keyof PageOptions> = [
+  'onlyMainContent', 'waitFor', 'waitForSelector', 'timeout', 'includeTags', 'excludeTags',
+  'headers', 'cookies', 'blockAds',
+];
+/** Keys allowed in `ScrapePageOptions` (scrape). */
+export const SCRAPE_PAGE_OPTION_KEYS: Array<keyof ScrapePageOptions> = [...PAGE_OPTION_KEYS, 'mobile'];
+
+/** Server-side limits for page options. */
+export const PAGE_OPTION_LIMITS = {
+  waitForMax: 60000,
+  timeoutMin: 1000,
+  timeoutMax: 120000,
+  selectorMaxLength: 500,
+  tagsMax: 50,
+  headersMax: 50,
+  headerValueMaxLength: 4096,
+  cookiesMax: 100,
+};
+
+/** Why an extraction stopped. */
+export type ExtractionStopReason =
+  | 'limit_reached'
+  | 'no_more_pages'
+  | 'max_iterations'
+  | 'time_limit'
+  | 'no_progress'
+  | 'error'
+  | 'page_limit_default_applied';
+
+/**
+ * Why a list, crawl, search or scrape extraction stopped. `truncated` is true
+ * when it stopped before the source was exhausted for a reason other than
+ * your own limit.
+ */
+export interface ExtractionNotice {
+  action: 'scrapeList' | 'crawl' | 'search' | 'scrape';
+  stopReason: ExtractionStopReason;
+  truncated: boolean;
+  itemsCollected: number;
+  /** Name of the list, when known. */
+  listKey?: string;
+  detail?: string;
+}
 
 /**
  * LLM settings. Self-hosted Maxun only: Maxun Cloud manages its own model and
@@ -49,6 +143,8 @@ export interface RobotMeta extends LlmOptions {
   promptInstructions?: string;
   monitor?: boolean;
   compareRuns?: boolean;
+  /** Scrape robots: page options (see `ScrapePageOptions`). null clears them on update. */
+  scrapeOptions?: ScrapePageOptions | null;
   [key: string]: any;
 }
 
@@ -130,6 +226,9 @@ export interface RunData {
   };
   binaryOutput?: Record<string, string>;
   error?: string;
+  /** Extraction notices, when the server returns them on the run (otherwise read from `serializableOutput._notices`). */
+  notices?: ExtractionNotice[];
+  isTruncated?: boolean;
 }
 
 /**
@@ -214,6 +313,8 @@ export interface RunResultData {
     text?: string;
     markdown?: string;
     html?: string;
+    /** Scrape robots with the 'rawHtml' format: the page HTML without any cleaning. */
+    rawHtml?: string;
     links?: string[];
     summary?: string;
     promptResult?: string | null;
@@ -226,6 +327,10 @@ export interface RunResultData {
   hasChanges?: boolean;
   changedFormats?: string[];
   changedPages?: ChangedPages;
+  /** True when at least one extraction stopped before the source was exhausted (see `notices`). */
+  isTruncated?: boolean;
+  /** Why each list, crawl or search extraction stopped. */
+  notices?: ExtractionNotice[];
 }
 
 export interface ChangedPages {
@@ -399,9 +504,11 @@ export interface CrawlConfig {
   respectRobots?: boolean;
   useSitemap?: boolean;
   followLinks?: boolean;
+  /** How every crawled page is loaded and cleaned. Sent as `crawlConfig.scrapeOptions`. */
+  pageOptions?: PageOptions;
 }
 
-export const DEFAULT_CRAWL_CONFIG: Required<Omit<CrawlConfig, 'includePaths' | 'excludePaths'>> = {
+export const DEFAULT_CRAWL_CONFIG: Required<Omit<CrawlConfig, 'includePaths' | 'excludePaths' | 'pageOptions'>> = {
   mode: 'domain',
   limit: 50,
   maxDepth: 3,
@@ -421,20 +528,32 @@ export type SearchProvider = 'duckduckgo';
 export type SearchTimeRange = 'day' | 'week' | 'month' | 'year';
 
 /**
+ * Search filters. `country` is an ISO 3166-1 alpha-2 code ("us", "de", "gb")
+ * and `lang` an ISO 639-1 code ("en", "de"); both are sent lowercase.
+ */
+export interface SearchFilters {
+  timeRange?: SearchTimeRange;
+  country?: string;
+  lang?: string;
+}
+
+/**
  * A web search (DuckDuckGo). `mode: 'discover'` (default) returns titles, URLs
  * and snippets; `mode: 'scrape'` also scrapes every result. `limit`
- * defaults to 10. `timeRange` is a shortcut for `filters.timeRange`.
+ * defaults to 10 (the server caps it at 100). `timeRange`, `country` and
+ * `lang` are shortcuts for the same keys in `filters`. `pageOptions` (scrape
+ * mode) is sent as `searchConfig.scrapeOptions`.
  */
 export interface SearchConfig {
   query: string;
   mode?: SearchMode;
   provider?: SearchProvider;
-  filters?: {
-    timeRange?: SearchTimeRange;
-    region?: string;
-  };
+  filters?: SearchFilters;
   limit?: number;
   timeRange?: SearchTimeRange;
+  country?: string;
+  lang?: string;
+  pageOptions?: PageOptions;
 }
 
 export interface SearchOptions extends LlmOptions {

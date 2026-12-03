@@ -3,7 +3,8 @@
  */
 
 import { buildLlmPayload } from './client/maxun-client';
-import { Format, LlmOptions, RobotType, SCRAPE_FORMATS, WorkflowFile } from './types';
+import { Format, LlmOptions, RobotType, SCRAPE_FORMATS, ScrapePageOptions, WorkflowFile } from './types';
+import { checkPageOptions } from './page-options';
 import { Robot } from './robot/robot';
 import { Resource } from './resource';
 import { checkName, checkUrl } from './naming';
@@ -12,7 +13,8 @@ export interface ScrapeOptions extends LlmOptions {
   /**
    * Output formats for scraping
    * - 'markdown': Page content in markdown format
-   * - 'html': Page content in HTML format
+   * - 'html': Page content in HTML format (cleaned)
+   * - 'rawHtml': The page's full HTML, without any cleaning
    * - 'text': Plain text content
    * - 'links': All hyperlinks on the page
    * - 'summary': AI-generated summary of the page content
@@ -30,6 +32,11 @@ export interface ScrapeOptions extends LlmOptions {
   smartQueries?: string;
   /** Compare every run with the previous successful run. */
   monitor?: boolean;
+  /**
+   * How the page is loaded and cleaned: waits, timeout, include/exclude
+   * selectors, headers, cookies, mobile, ad blocking. Sent as `meta.scrapeOptions`.
+   */
+  pageOptions?: ScrapePageOptions;
 }
 
 /** Options for `maxun.scrape(name, url, options)`. */
@@ -51,12 +58,12 @@ export function checkKeys(options: object, allowed: string[], call: string): voi
 }
 
 const LLM_KEYS = ['llmProvider', 'llmModel', 'llmApiKey', 'llmBaseUrl'];
-export const SCRAPE_KEYS = ['formats', 'smartQueries', 'monitor', ...LLM_KEYS];
+export const SCRAPE_KEYS = ['formats', 'smartQueries', 'monitor', 'pageOptions', ...LLM_KEYS];
 export const CRAWL_KEYS = [
   'mode', 'limit', 'maxDepth', 'includePaths', 'excludePaths', 'useSitemap', 'followLinks',
-  'respectRobots', 'formats', 'monitor', ...LLM_KEYS,
+  'respectRobots', 'formats', 'monitor', 'pageOptions', ...LLM_KEYS,
 ];
-export const SEARCH_KEYS = ['mode', 'limit', 'timeRange', 'formats', ...LLM_KEYS];
+export const SEARCH_KEYS = ['mode', 'limit', 'timeRange', 'country', 'lang', 'formats', 'pageOptions', ...LLM_KEYS];
 export const PROMPT_KEYS = ['prompt', 'monitor', ...LLM_KEYS];
 
 export function checkFormats(formats: Format[] | undefined, allowed: string[] = SCRAPE_FORMATS): Format[] | undefined {
@@ -69,6 +76,8 @@ export function checkFormats(formats: Format[] | undefined, allowed: string[] = 
   return list;
 }
 
+export { checkPageOptions };
+
 export class Scrape extends Resource {
   protected readonly robotTypes: RobotType[] = ['scrape'];
 
@@ -78,7 +87,7 @@ export class Scrape extends Resource {
    * @param name - Robot name. Creating again with the same name and settings
    *   returns the existing robot; different settings raise ConflictError.
    * @param url - Page to scrape
-   * @param options - formats, smartQueries, monitor and (self-hosted only) llm* settings
+   * @param options - formats, smartQueries, monitor, pageOptions and (self-hosted only) llm* settings
    */
   async create(name: string, url: string, options?: ScrapeOptions): Promise<Robot> {
     if (!url) {
@@ -86,6 +95,7 @@ export class Scrape extends Resource {
     }
 
     const smartQueries = options?.smartQueries?.trim();
+    const scrapeOptions = checkPageOptions(options?.pageOptions, 'pageOptions', { allowMobile: true });
     const workflowFile: WorkflowFile = {
       meta: {
         name,
@@ -94,6 +104,7 @@ export class Scrape extends Resource {
         formats: checkFormats(options?.formats) || ['markdown'],
         ...(options?.monitor !== undefined ? { monitor: options.monitor } : {}),
         ...(smartQueries ? { promptInstructions: smartQueries } : {}),
+        ...(scrapeOptions ? { scrapeOptions } : {}),
         ...buildLlmPayload(options || {}),
       } as any,
       workflow: [],
@@ -115,6 +126,7 @@ export class Scrape extends Resource {
     checkOptions(options, call);
     checkKeys(options, SCRAPE_KEYS, call);
     checkFormats(options.formats);
+    checkPageOptions(options.pageOptions, 'pageOptions', { allowMobile: true });
     return await this.create(robotName, target, options);
   }
 }
