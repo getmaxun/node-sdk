@@ -64,7 +64,7 @@ Each call takes the **robot name** first, then **what to work on** (a URL, a sea
 
 | Call | What the robot does | Read the result from |
 |---|---|---|
-| `maxun.scrape(name, url)` | Turns a page into Markdown, HTML, text, links, a summary or screenshots | `result.markdown`, `result.html`, ... |
+| `maxun.scrape(name, url)` | Turns a page into Markdown, HTML, raw HTML, text, links, a summary or screenshots | `result.markdown`, `result.html`, ... |
 | `maxun.extract(name, url, { prompt })` | Extracts structured data, described in plain English or with selectors | `result.listData`, `result.textData` |
 | `maxun.crawl(name, url)` | Visits many pages of a website | `result.crawlData` |
 | `maxun.search(name, query)` | Searches the web and optionally scrapes the results | `result.searchData` |
@@ -73,6 +73,79 @@ Each call takes the **robot name** first, then **what to work on** (a URL, a sea
 | `maxun.robots` | Lists, finds and deletes robots of any type | |
 
 The name is required. It is how the robot appears in the Maxun dashboard. Unknown options throw an error instead of being silently ignored.
+
+## Scrape
+
+```javascript
+const robot = await maxun.scrape('Pricing', 'https://example.com/pricing', {
+  formats: ['markdown', 'rawHtml'],   // also: html, text, links, summary, screenshot-visible, screenshot-fullpage
+  pageOptions: {
+    onlyMainContent: false,           // keep headers, navs and footers (default true)
+    waitFor: 2000,                    // extra ms to wait after the page is ready
+    waitForSelector: '#prices',
+    timeout: 60000,                   // navigation timeout in ms (default 30000)
+    includeTags: ['main', '.pricing'],
+    excludeTags: ['.cookie-banner'],
+    headers: { 'Accept-Language': 'de-DE' },
+    cookies: [{ name: 'session', value: 'abc' }],   // domain defaults to the page's host
+    mobile: true,                     // mobile viewport and user agent (scrape only)
+    blockAds: true,
+  },
+});
+const result = await robot.run();
+console.log(result.markdown, result.rawHtml);
+```
+
+`html` is cleaned HTML; `rawHtml` is the page's full HTML without any cleaning. Change a scrape robot's page options later with `robot.update({ pageOptions: {...} })` (`null` clears them).
+
+Page options are checked before anything is sent, against the server's limits: `waitFor` 0-60000 ms, `timeout` 1000-120000 ms, at most 50 `includeTags`/`excludeTags` of up to 500 characters each, at most 50 `headers` (values up to 4096 characters; `Host`, `Content-Length` and `Cookie` are not allowed, use `cookies`), at most 100 `cookies`. Unknown keys throw a `TypeError`.
+
+## Crawl
+
+```javascript
+const robot = await maxun.crawl('Docs', 'https://docs.example.com', {
+  limit: 100,                          // pages (default 50, server maximum 1000)
+  maxDepth: 2,                         // links deep (default 3, server maximum 10)
+  includePaths: ['/guides/'],
+  formats: ['markdown'],
+  pageOptions: { onlyMainContent: true, excludeTags: ['nav'], blockAds: true },
+});
+const result = await robot.run();
+for (const page of result.crawlData) console.log(page.metadata?.url ?? page.url);
+```
+
+`pageOptions` takes the same keys as for scrape, except `mobile`, and applies to every page. Larger `limit` and `maxDepth` values are lowered to the server maximum.
+
+## Search
+
+```javascript
+const robot = await maxun.search('AI news', 'AI model releases', {
+  mode: 'scrape',                      // 'discover' (default) returns titles, URLs and snippets only
+  limit: 10,                           // server maximum 100
+  timeRange: 'week',                   // day, week, month or year
+  country: 'de',                       // ISO 3166-1 alpha-2
+  lang: 'de',                          // ISO 639-1
+  formats: ['markdown'],
+  pageOptions: { waitFor: 1000 },      // scrape mode only
+});
+const result = await robot.run();
+console.log(result.searchData);
+```
+
+`country` and `lang` must be 2-letter codes and are sent lowercase. `formats` and `pageOptions` only apply in `mode: 'scrape'`; the SDK warns when you pass them to a discover search.
+
+## Truncated results
+
+Every run result has `isTruncated` and `notices`. `notices` says why each list, crawl or search extraction stopped (`stopReason`: `limit_reached`, `no_more_pages`, `max_iterations`, `time_limit`, `no_progress`, `error` or `page_limit_default_applied`, plus `itemsCollected`). `isTruncated` is `true` when one of them stopped before the source was exhausted for a reason other than your own limit:
+
+```javascript
+const result = await robot.run();
+if (result.isTruncated) {
+  for (const notice of result.notices) console.warn(notice.action, notice.stopReason, notice.itemsCollected);
+}
+```
+
+Results from servers that do not report notices have `isTruncated: false` and `notices: []`.
 
 
 ## TypeScript
