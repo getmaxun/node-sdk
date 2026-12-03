@@ -64,6 +64,13 @@ function connectTimeoutAgents(ms: number): { httpAgent: http.Agent; httpsAgent: 
   };
 }
 
+/** The SDK calls page options `pageOptions`; the server reads them as `scrapeOptions`. */
+function withScrapeOptions<T extends { pageOptions?: any }>(config: T): Omit<T, 'pageOptions'> & { scrapeOptions?: any } {
+  if (!config || typeof config !== 'object' || !('pageOptions' in config)) return config;
+  const { pageOptions, ...rest } = config;
+  return pageOptions && Object.keys(pageOptions).length ? { ...rest, scrapeOptions: pageOptions } : rest;
+}
+
 /**
  * Serialises LLM options, omitting anything not explicitly set.
  *
@@ -617,7 +624,7 @@ export class Client {
       data: {
         url,
         name: options.name,
-        crawlConfig: options.crawlConfig,
+        crawlConfig: withScrapeOptions(options.crawlConfig),
         ...(options.formats ? { formats: options.formats } : {}),
         ...buildLlmPayload(options),
       },
@@ -640,7 +647,7 @@ export class Client {
       url: '/search',
       data: {
         name: options.name,
-        searchConfig: options.searchConfig,
+        searchConfig: withScrapeOptions(options.searchConfig),
         ...(options.formats ? { formats: options.formats } : {}),
         ...buildLlmPayload(options),
       },

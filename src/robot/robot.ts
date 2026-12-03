@@ -14,10 +14,12 @@ import {
   RunData,
   RunResultData,
   MaxunError,
+  ScrapePageOptions,
 } from '../types';
 import { inspect } from 'util';
 import { Client } from '../client/maxun-client';
 import { parseTime, warn } from '../utils';
+import { checkPageOptions } from '../page-options';
 import { RunResult } from './run-result';
 import { Run } from './run';
 import { compareCrawl, crawlDiff, crawlPages, previousSuccessfulRun } from './monitoring';
@@ -292,9 +294,30 @@ export class Robot {
 
   /**
    * Send a raw update (`{ meta: {...} }`, `{ workflow: [...] }`...)
+   *
+   * Scrape robots also take `pageOptions` (sent as `meta.scrapeOptions`);
+   * `pageOptions: null` or `{}` clears them:
+   *
+   *     await robot.update({ pageOptions: { waitFor: 2000, mobile: true } });
    */
-  async update(updates: { meta?: Partial<RobotData['recording_meta']>; workflow?: any[]; [key: string]: any }): Promise<void> {
-    this.robotData = await this.client.updateRobot(this.id, updates as any);
+  async update(updates: {
+    meta?: Partial<RobotData['recording_meta']>;
+    workflow?: any[];
+    pageOptions?: ScrapePageOptions | null;
+    [key: string]: any;
+  }): Promise<void> {
+    let payload: Record<string, any> = updates;
+    if ('pageOptions' in updates) {
+      const { pageOptions, ...rest } = updates;
+      if (this.type !== 'scrape') {
+        throw new TypeError(`pageOptions can only be updated on scrape robots; this robot is a ${this.type} robot.`);
+      }
+      const scrapeOptions = checkPageOptions(pageOptions, 'pageOptions', { allowMobile: true });
+      payload = { ...rest, meta: { ...(rest.meta || {}), scrapeOptions: scrapeOptions || null } };
+    } else if (updates.meta && updates.meta.scrapeOptions) {
+      checkPageOptions(updates.meta.scrapeOptions, 'meta.scrapeOptions', { allowMobile: true });
+    }
+    this.robotData = await this.client.updateRobot(this.id, payload as any);
   }
 
   /** Rename the robot. */
