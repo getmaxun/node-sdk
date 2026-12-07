@@ -87,10 +87,22 @@ export class Robot {
   // ---------- running ----------
 
   /**
+   * Replace this document robot's stored document (doc-extract / doc-parse only).
+   * `file` is a local path, a Buffer (pass `fileName`) or a public http(s) URL.
+   */
+  async replaceDocument(file: string | Buffer, options: { fileName?: string } = {}): Promise<{ documentFileName?: string; message?: string }> {
+    if (this.type && this.type !== 'doc-extract' && this.type !== 'doc-parse') {
+      throw new Error(`replaceDocument() only works on document robots, not "${this.type}" robots.`);
+    }
+    return this.client.replaceDocument(this.id, file, options);
+  }
+
+  /**
    * Run the robot and wait for it to finish.
    *
    * @param options.formats Output formats for this run only.
    * @param options.smartQueries A question for the LLM about the page, this run only.
+   * @param options.documentUrl Document robots: run on this public http(s) URL instead of the stored document.
    * @param options.timeout Milliseconds to wait. By default waits until the run finishes.
    * @throws RunFailedError if the run fails or is aborted.
    */

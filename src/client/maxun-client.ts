@@ -38,7 +38,7 @@ import {
   DOCUMENT_FORMATS,
   WEBHOOK_EVENTS,
 } from '../types';
-import { loadDocument, resolveConfig, warn } from '../utils';
+import { isDocumentUrl, loadDocument, resolveConfig, warn } from '../utils';
 import { RunResult } from '../robot/run-result';
 
 /**
@@ -392,6 +392,7 @@ export class Client {
     const payload: Record<string, any> = {};
     if (options.formats && options.formats.length > 0) payload.formats = options.formats;
     const prompt = options.smartQueries?.trim();
+    if (options.documentUrl) payload.documentUrl = options.documentUrl;
     if (prompt) payload.promptInstructions = prompt;
 
     try {
@@ -538,8 +539,9 @@ export class Client {
   }
 
   /**
-   * Create a document-extraction robot from a file path or Buffer
-   * (PDF, DOCX, XLSX, CSV, JPG or PNG).
+   * Create a document-extraction robot from a file path, Buffer or public
+   * http(s) URL (PDF, DOCX, XLSX, CSV, JPG or PNG). A URL is sent as
+   * `documentUrl` and downloaded by the server.
    */
   async createDocumentExtractRobot(
     file: string | Buffer,
@@ -547,9 +549,8 @@ export class Client {
     options?: { robotName?: string; fileName?: string } & LlmOptions
   ): Promise<{ robot: RobotData; extractionSchema: Record<string, any> }> {
     if (!prompt || !prompt.trim()) throw new Error('prompt is required');
-    const doc = loadDocument(file, options?.fileName);
     const form = new FormData();
-    form.append('file', doc.data, { filename: doc.fileName, contentType: doc.contentType });
+    appendDocument(form, file, options?.fileName);
     form.append('prompt', prompt.trim());
     if (options?.robotName) form.append('robotName', options.robotName);
     /**
@@ -577,7 +578,7 @@ export class Client {
   }
 
   /**
-   * Create a document-parse robot from a file path or Buffer.
+   * Create a document-parse robot from a file path, Buffer or public http(s) URL.
    * `outputFormats` defaults to all of markdown, html, links and summary.
    */
   async createDocumentParseRobot(
@@ -590,9 +591,8 @@ export class Client {
     if (invalid.length > 0) {
       throw new Error(`Invalid document formats: ${invalid.join(', ')}. Use any of: ${DOCUMENT_FORMATS.join(', ')}.`);
     }
-    const doc = loadDocument(file, options?.fileName);
     const form = new FormData();
-    form.append('file', doc.data, { filename: doc.fileName, contentType: doc.contentType });
+    appendDocument(form, file, options?.fileName);
     if (options?.robotName) form.append('robotName', options.robotName);
     formats.forEach((f) => form.append('outputFormats[]', f));
     Object.entries(buildLlmPayload(options || {})).forEach(([key, value]) => form.append(key, value));
@@ -612,6 +612,27 @@ export class Client {
     return {
       robot: body.data || body.robot,
     };
+  }
+
+  /**
+   * Replace the document stored on a doc-extract or doc-parse robot with a
+   * file path, Buffer or public http(s) URL. Later runs use the new document.
+   */
+  async replaceDocument(
+    robotId: string,
+    file: string | Buffer,
+    options?: { fileName?: string }
+  ): Promise<{ documentFileName?: string; message?: string }> {
+    const form = new FormData();
+    appendDocument(form, file, options?.fileName);
+    const body = await this.request({
+      method: 'PUT',
+      url: `/robots/${robotId}/document`,
+      data: form,
+      headers: form.getHeaders(),
+      timeout: 300000,
+    });
+    return { documentFileName: body.documentFileName, message: body.message };
   }
 
   /**
@@ -660,4 +681,14 @@ export class Client {
 
     return body.data;
   }
+}
+
+/** Add a document to a form: a URL as `documentUrl`, anything else uploaded as `file`. */
+function appendDocument(form: FormData, file: string | Buffer, fileName?: string): void {
+  if (isDocumentUrl(file)) {
+    form.append('documentUrl', file.trim());
+    return;
+  }
+  const doc = loadDocument(file, fileName);
+  form.append('file', doc.data, { filename: doc.fileName, contentType: doc.contentType });
 }

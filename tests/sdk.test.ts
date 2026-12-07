@@ -221,6 +221,38 @@ describe('documents', () => {
     await assert.rejects(maxun.documents.parse('P', Buffer.from('x'), { fileName: 'a.txt' }), /Unsupported document type/);
   });
 
+  test('create from a URL sends documentUrl instead of a file', async () => {
+    server.on('POST /robots/document', { status: 201, body: { data: robotRecord('d1', 'doc-extract') } });
+    await maxun.documents.extract('D', 'https://example.com/invoice.pdf', 'totals');
+    let raw = server.last('POST /robots/document').raw.toString();
+    assert.ok(raw.includes('name="documentUrl"') && raw.includes('https://example.com/invoice.pdf'));
+    assert.ok(!raw.includes('name="file"'));
+    server.on('POST /robots/document-parse', { status: 201, body: { data: robotRecord('p1', 'doc-parse') } });
+    await maxun.documents.parse('P', 'http://example.com/report.docx');
+    raw = server.last('POST /robots/document-parse').raw.toString();
+    assert.ok(raw.includes('name="documentUrl"') && !raw.includes('name="file"'));
+  });
+
+  test('run with documentUrl', async () => {
+    server.on('GET /robots/d1', { body: { data: robotRecord('d1', 'doc-parse') } });
+    server.on('POST /robots/d1/execute', { body: { data: RUN_RESULT } });
+    await (await maxun.robots.get('d1')).run({ documentUrl: 'https://example.com/b.pdf' });
+    assert.equal(server.last('POST /robots/d1/execute').json.documentUrl, 'https://example.com/b.pdf');
+  });
+
+  test('replaceDocument via file and via URL', async () => {
+    server.on('GET /robots/d1', { body: { data: robotRecord('d1', 'doc-extract') } });
+    server.on('PUT /robots/d1/document', { body: { message: 'ok', documentFileName: 'new.pdf' } });
+    const robot = await maxun.robots.get('d1');
+    const res = await robot.replaceDocument(Buffer.from('bytes'), { fileName: 'new.pdf' });
+    assert.equal(res.documentFileName, 'new.pdf');
+    let raw = server.last('PUT /robots/d1/document').raw.toString();
+    assert.ok(raw.includes('name="file"; filename="new.pdf"') && !raw.includes('documentUrl'));
+    await robot.replaceDocument('https://example.com/new.pdf');
+    raw = server.last('PUT /robots/d1/document').raw.toString();
+    assert.ok(raw.includes('name="documentUrl"') && !raw.includes('name="file"'));
+  });
+
   test('document errors are MaxunErrors', async () => {
     server.on('POST /robots/document', { status: 409, body: { error: 'A robot named "D" already exists.' } });
     await assert.rejects(maxun.documents.extract('D', Buffer.from('x'), 'p', { fileName: 'a.pdf' }), ConflictError);

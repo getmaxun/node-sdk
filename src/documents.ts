@@ -23,7 +23,8 @@ export class Documents extends Resource {
 
   /**
    * Create a robot that pulls the data described by `prompt` out of a file.
-   * Read the result from `result.documentData`.
+   * `file` is a local path, a Buffer (pass `fileName`) or a public http(s) URL,
+   * which the server downloads. Read the result from `result.documentData`.
    *
    * `llm*` options: self-hosted Maxun only (required there). Leave unset on Maxun Cloud.
    */
@@ -36,6 +37,7 @@ export class Documents extends Resource {
 
   /**
    * Create a robot that converts a file to markdown, html, links and/or a summary.
+   * `file` is a local path, a Buffer or a public http(s) URL.
    *
    * `llm*` options: self-hosted Maxun only, needed for `summary`.
    */

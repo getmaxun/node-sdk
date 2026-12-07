@@ -54,6 +54,11 @@ export interface LoadedDocument {
 }
 
 /** Read a file path or Buffer and work out its name and content type. */
+/** True when `file` is a public http(s) URL rather than a local path. */
+export function isDocumentUrl(file: unknown): file is string {
+  return typeof file === 'string' && /^https?:\/\//i.test(file.trim());
+}
+
 export function loadDocument(file: string | Buffer | Uint8Array, fileName?: string): LoadedDocument {
   let name: string;
   let data: Buffer;

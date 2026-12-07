@@ -368,6 +368,8 @@ export interface ExecutionOptions {
   formats?: Format[];
   /** A question for the LLM about the page, this run only (scrape robots). */
   smartQueries?: string;
+  /** Document robots only: run on the document at this public http(s) URL instead of the stored one (this run only). */
+  documentUrl?: string;
   /** Milliseconds to wait. By default waits until the run finishes. */
   timeout?: number;
   /** @deprecated Never used by the server; ignored with a warning. */
