@@ -758,3 +758,96 @@ describe('run results', () => {
     assert.ok('hasChanges' in JSON.parse(JSON.stringify((await (await maxun.robots.get('on')).getRuns())[0].result)));
   });
 });
+
+// ---------- crawl/search concurrency, JSON Schema, run errors and page metadata ----------
+
+describe('crawl and search options, schemas, run errors and page metadata', () => {
+  test('crawl sends allowExternalLinks, ignoreQueryParameters and concurrency in crawlConfig', async () => {
+    server.on('POST /crawl', { status: 201, body: { data: robotRecord('r1', 'crawl') } });
+    await maxun.crawl('Docs', 'https://e.com', { allowExternalLinks: true, ignoreQueryParameters: true, concurrency: 8 });
+    assert.deepEqual(server.last('POST /crawl').json.crawlConfig, {
+      mode: 'domain', limit: 50, maxDepth: 3, respectRobots: true, useSitemap: true, followLinks: true,
+      allowExternalLinks: true, ignoreQueryParameters: true, concurrency: 8,
+    });
+    // Above 10 or above the plan limit is lowered by the server, so it is sent as given.
+    await maxun.crawl.create('Docs', 'https://e.com', { concurrency: 20 });
+    assert.equal(server.last('POST /crawl').json.crawlConfig.concurrency, 20);
+    const before = server.calls.length;
+    await assert.rejects(maxun.crawl('Docs', 'https://e.com', { concurrency: 0 }), /concurrency must be a whole number/);
+    await assert.rejects(maxun.crawl('Docs', 'https://e.com', { concurrency: 2.5 }), /concurrency/);
+    await assert.rejects(maxun.crawl('Docs', 'https://e.com', { concurrency: '3' as any }), /concurrency/);
+    assert.equal(server.calls.length, before);
+  });
+
+  test('search sends concurrency in searchConfig', async () => {
+    server.on('POST /search', { status: 201, body: { data: robotRecord('r1', 'search') } });
+    await maxun.search('AI', 'AI news', { mode: 'scrape', concurrency: 5 });
+    assert.deepEqual(server.last('POST /search').json.searchConfig, { query: 'AI news', mode: 'scrape', limit: 10, concurrency: 5 });
+    await assert.rejects(maxun.search('AI', 'AI news', { mode: 'scrape', concurrency: -1 }), /concurrency/);
+    const warnings = await captureWarnings(() => maxun.search('AI', 'AI news', { concurrency: 2 }));
+    assert.ok(warnings.some((w) => /concurrency only applies in mode 'scrape'/.test(w)));
+  });
+
+  const schema = { type: 'object', properties: { price: { type: 'number' }, name: { type: 'string' } }, required: ['price'] };
+
+  test('LLM extraction sends a user JSON Schema', async () => {
+    server.on('POST /extract/llm', { body: { success: true, data: { robotId: 'r9' } } });
+    server.on('GET /robots/r9', { body: { data: robotRecord('r9', 'extract') } });
+    await maxun.extract('Prices', 'https://e.com', { prompt: 'prices', schema });
+    assert.deepEqual(server.last('POST /extract/llm').json, { prompt: 'prices', url: 'https://e.com', robotName: 'Prices', schema });
+    await maxun.extract.fromPrompt({ prompt: 'prices', schema, name: 'P' });
+    assert.deepEqual(server.last('POST /extract/llm').json.schema, schema);
+    await assert.rejects(maxun.extract('X', { prompt: 'x', schema: '{"type":"object"}' as any }), /JSON Schema object/);
+  });
+
+  test('document extract sends the schema as JSON text in the multipart body', async () => {
+    server.on('POST /robots/document', { status: 201, body: { success: true, data: robotRecord('d1', 'doc-extract') } });
+    await maxun.documents.extract('Invoice', Buffer.from('bytes'), 'totals', { fileName: 'a.pdf', schema });
+    const raw = server.last('POST /robots/document').raw.toString();
+    assert.ok(raw.includes(`name="schema"\r\n\r\n${JSON.stringify(schema)}\r\n`), raw);
+    await maxun.documents.extract('Invoice', Buffer.from('bytes'), 'totals', { fileName: 'a.pdf' });
+    assert.ok(!server.last('POST /robots/document').raw.toString().includes('name="schema"'));
+  });
+
+  test('error code and page metadata are read from stored runs', async () => {
+    const metadata = { statusCode: 200, finalUrl: 'https://e.com/', title: 'E', description: 'An example', language: 'en' };
+    server.on('GET /robots/r1', { body: { data: robotRecord() } });
+    server.on('GET /robots/r1/runs/ok', { body: { data: {
+      id: '1', runId: 'ok', status: 'success', robotMetaId: 'r1', startedAt: '2026-01-01T00:00:00Z', finishedAt: null, error: null,
+      serializableOutput: {
+        scrape: { markdown: [{ content: '# E' }], metadata: [metadata] },
+        crawl: [{ url: 'https://e.com/a', markdown: '# A', metadata: { ...metadata, statusCode: 404, finalUrl: 'https://e.com/a' } }],
+        _notices: [{ action: 'scrape', stopReason: 'http_error', truncated: false, itemsCollected: 1, detail: 'HTTP 404 for https://e.com/a' }],
+      },
+    } } });
+    server.on('GET /robots/r1/runs/bad', { body: { data: {
+      id: '2', runId: 'bad', status: 'failed', robotMetaId: 'r1', startedAt: '2026-01-01T00:00:00Z', finishedAt: '2026-01-01T00:01:00Z',
+      serializableOutput: {}, error: { code: 'captcha', message: 'The page showed a CAPTCHA' },
+    } } });
+    const robot = await maxun.robots.get('r1');
+    const ok = await robot.getRun('ok');
+    assert.equal(ok.errorCode, null);
+    assert.deepEqual(ok.result.metadata, metadata);
+    assert.equal(ok.result.crawlData[0].metadata.statusCode, 404);
+    assert.equal(ok.result.notices[0].stopReason, 'http_error');
+    assert.equal(ok.result.errorCode, null);
+
+    const bad = await robot.getRun('bad');
+    assert.equal(bad.errorCode, 'captcha');
+    assert.equal(bad.error, 'The page showed a CAPTCHA');
+    assert.deepEqual(bad.runError, { code: 'captcha', message: 'The page showed a CAPTCHA' });
+    assert.equal(bad.result.errorCode, 'captcha');
+    assert.deepEqual(JSON.parse(JSON.stringify(bad.result)).error, { code: 'captcha', message: 'The page showed a CAPTCHA' });
+  });
+
+  test('a failed run raises RunFailedError with the error code', async () => {
+    server.on('GET /robots/r1', { body: { data: robotRecord() } });
+    server.on('POST /robots/r1/execute', { status: 500, body: {
+      error: 'Failed to execute robot', message: 'Navigation timed out', code: 'timeout',
+      run: { runId: 'run1', status: 'failed', error: { code: 'timeout', message: 'Navigation timed out' } },
+    } });
+    const robot = await maxun.robots.get('r1');
+    await assert.rejects(robot.run(), (e: any) =>
+      e instanceof RunFailedError && e.code === 'timeout' && e.run?.runId === 'run1' && e.run?.error?.code === 'timeout');
+  });
+});

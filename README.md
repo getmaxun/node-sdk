@@ -117,12 +117,17 @@ const robot = await maxun.crawl('Docs', 'https://docs.example.com', {
   includePaths: ['/guides/'],
   formats: ['markdown'],
   pageOptions: { onlyMainContent: true, excludeTags: ['nav'], blockAds: true },
+  allowExternalLinks: false,           // also follow links to other domains (default false)
+  ignoreQueryParameters: true,         // /a?x=1 and /a?x=2 count as one page (default false)
+  concurrency: 5,                      // pages loaded in parallel, 1-10 (default 3)
 });
 const result = await robot.run();
-for (const page of result.crawlData) console.log(page.metadata?.url ?? page.url);
+for (const page of result.crawlData) console.log(page.metadata?.finalUrl ?? page.url, page.metadata?.statusCode);
 ```
 
 `pageOptions` takes the same keys as for scrape, except `mobile`, and applies to every page. Larger `limit` and `maxDepth` values are lowered to the server maximum.
+
+`concurrency` must be a whole number of at least 1. Runs use at most your plan's limit (None 1, Trial 2, Pay as you go 3, Starter 3, Growth 5, Pro 8, Elite 10): a higher value is lowered, not rejected. External links are still bounded by `limit`, `maxDepth` and robots.txt.
 
 ## Search
 
@@ -135,16 +140,37 @@ const robot = await maxun.search('AI news', 'AI model releases', {
   lang: 'de',                          // ISO 639-1
   formats: ['markdown'],
   pageOptions: { waitFor: 1000 },      // scrape mode only
+  concurrency: 5,                      // scrape mode only: results scraped in parallel, 1-10 (default 3)
 });
 const result = await robot.run();
 console.log(result.searchData);
 ```
 
-`country` and `lang` must be 2-letter codes and are sent lowercase. `formats` and `pageOptions` only apply in `mode: 'scrape'`; the SDK warns when you pass them to a discover search.
+`country` and `lang` must be 2-letter codes and are sent lowercase. `formats` and `pageOptions` only apply in `mode: 'scrape'`; the SDK warns when you pass them to a discover search. `concurrency` also applies only in scrape mode and, as for crawls, is lowered to your plan's limit. Each scraped result carries `metadata` like crawl pages.
+
+## Page metadata
+
+Scrape results have `result.metadata`, and every crawl page and scraped search result has `page.metadata`, with what the browser saw: `{ statusCode, finalUrl, title, description, language }` (`statusCode`, `title`, `description` and `language` may be `null`). A page that answers with HTTP 400 or higher keeps whatever content it returned and adds a notice with `stopReason: 'http_error'`.
+
+## JSON Schema extraction
+
+Give prompt and document extraction a JSON Schema to get data in exactly that shape (keys kept as written), instead of a schema inferred from the prompt. Every run's output is checked against it.
+
+```javascript
+const schema = {
+  type: 'object',
+  properties: { name: { type: 'string' }, price: { type: 'number' } },
+  required: ['name', 'price'],
+};
+await maxun.extract('Products', 'https://example.com/shop', { prompt: 'All products', schema });
+await maxun.documents.extract('Invoice', './invoice.pdf', 'Totals', { schema }); // root must be an object
+```
+
+The server accepts a draft-07 subset: `type`, `properties`, `items`, `required`, `enum`, `description`, `title`, `format`, `additionalProperties` (boolean) and `$schema`. `$ref`, `oneOf`/`anyOf`/`allOf` and conditionals are rejected with a `ValidationError`, as are schemas over 32 KB, deeper than 6 levels or with more than 200 properties.
 
 ## Truncated results
 
-Every run result has `isTruncated` and `notices`. `notices` says why each list, crawl or search extraction stopped (`stopReason`: `limit_reached`, `no_more_pages`, `max_iterations`, `time_limit`, `no_progress`, `error` or `page_limit_default_applied`, plus `itemsCollected`). `isTruncated` is `true` when one of them stopped before the source was exhausted for a reason other than your own limit:
+Every run result has `isTruncated` and `notices`. `notices` says why each list, crawl or search extraction stopped (`stopReason`: `limit_reached`, `no_more_pages`, `max_iterations`, `time_limit`, `no_progress`, `error`, `page_limit_default_applied`, `http_error` (a page answered with HTTP 400 or higher) or `context_truncated` (the content was too long for the model, which saw a shortened copy), plus `itemsCollected`). `isTruncated` is `true` when one of them stopped before the source was exhausted for a reason other than your own limit:
 
 ```javascript
 const result = await robot.run();
@@ -178,7 +204,17 @@ Every API error is a `MaxunError` with `statusCode` and `details`. More specific
 | `NotFoundError` | The robot or run does not exist |
 | `ConflictError` | A robot with that name already exists with different settings |
 | `ValidationError` | Maxun rejected the input |
-| `RunFailedError` | A run failed or was aborted |
+| `RunFailedError` | A run failed or was aborted; `error.code` says why |
+
+A failed run has an error code: `blocked`, `captcha`, `timeout`, `dns`, `navigation`, `http_error`, `credits`, `aborted` or `internal`. `robot.run()` raises `RunFailedError` with `code` (and `run`, `{ runId, status, error: { code, message } }`); stored runs have `run.errorCode` and `run.runError`, and `run.result.errorCode`.
+
+```javascript
+try {
+  await robot.run();
+} catch (error) {
+  if (error instanceof RunFailedError && error.code === 'timeout') await robot.run(); // try again
+}
+```
 
 ```javascript
 import { ConflictError, MaxunError } from 'maxun-sdk';

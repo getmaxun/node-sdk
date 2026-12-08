@@ -514,6 +514,7 @@ export class Client {
     llmBaseUrl?: string;
     robotName?: string;
     monitor?: boolean;
+    schema?: Record<string, any>;
   }): Promise<any> {
     if (!options.prompt || !options.prompt.trim()) {
       throw new Error('prompt is required');
@@ -525,6 +526,7 @@ export class Client {
         prompt: options.prompt.trim(),
         ...(options.url ? { url: options.url } : {}),
         ...(options.robotName ? { robotName: options.robotName } : {}),
+        ...(options.schema ? { schema: options.schema } : {}),
         ...buildLlmPayload(options),
         ...(options.monitor !== undefined ? { compareRuns: Boolean(options.monitor) } : {}),
       },
@@ -546,13 +548,15 @@ export class Client {
   async createDocumentExtractRobot(
     file: string | Buffer,
     prompt: string,
-    options?: { robotName?: string; fileName?: string } & LlmOptions
+    options?: { robotName?: string; fileName?: string; schema?: Record<string, any> } & LlmOptions
   ): Promise<{ robot: RobotData; extractionSchema: Record<string, any> }> {
     if (!prompt || !prompt.trim()) throw new Error('prompt is required');
     const form = new FormData();
     appendDocument(form, file, options?.fileName);
     form.append('prompt', prompt.trim());
     if (options?.robotName) form.append('robotName', options.robotName);
+    // Multipart fields are text, so the schema goes as JSON; the server parses it.
+    if (options?.schema) form.append('schema', JSON.stringify(options.schema));
     /**
      * Self-hosted Maxun requires these; Maxun Cloud manages its own model and
      * rejects them, so only explicitly supplied values are appended.

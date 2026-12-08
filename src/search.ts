@@ -5,7 +5,7 @@
 import { Format, LlmOptions, PageOptions, RobotType, SearchConfig, SearchMode, SearchTimeRange } from './types';
 import { Robot } from './robot/robot';
 import { Resource } from './resource';
-import { checkFormats, checkKeys, checkOptions, checkPageOptions, SEARCH_KEYS } from './scrape';
+import { checkConcurrency, checkFormats, checkKeys, checkOptions, checkPageOptions, SEARCH_KEYS } from './scrape';
 import { checkName } from './naming';
 import { warn } from './utils';
 
@@ -28,6 +28,12 @@ export interface SearchCallOptions extends SearchCreateOptions {
   lang?: string;
   /** Scrape mode: how every result page is loaded and cleaned. Sent as `searchConfig.scrapeOptions`. */
   pageOptions?: PageOptions;
+  /**
+   * Scrape mode: result pages scraped in parallel, 1-10 (server default 3).
+   * Runs use at most your plan's limit (None 1, Trial 2, Pay as you go 3,
+   * Starter 3, Growth 5, Pro 8, Elite 10); higher values are lowered, not rejected.
+   */
+  concurrency?: number;
 }
 
 /** Check a 2-letter country or language code and return it lowercase. */
@@ -79,6 +85,10 @@ export class Search extends Resource {
     if (checkPageOptions(pageOptions, 'pageOptions')) {
       config.pageOptions = pageOptions;
     }
+    checkConcurrency(config.concurrency);
+    if (config.concurrency !== undefined && config.mode === 'discover') {
+      warn("concurrency only applies in mode 'scrape'; a discover search does not open the result pages.");
+    }
     if (options?.formats && config.mode === 'discover') {
       warn("formats only apply in mode 'scrape'; a discover search returns result links only. Pass mode: 'scrape' to scrape each result.");
     }
@@ -110,7 +120,7 @@ export class Search extends Resource {
     }
     checkOptions(options, call);
     checkKeys(options, SEARCH_KEYS, call);
-    const { mode = 'discover', limit = 10, timeRange, country, lang, pageOptions, formats, ...llm } = options;
+    const { mode = 'discover', limit = 10, timeRange, country, lang, pageOptions, concurrency, formats, ...llm } = options;
     const searchConfig: SearchConfig = {
       query: query.trim(),
       mode,
@@ -119,6 +129,7 @@ export class Search extends Resource {
       ...(country !== undefined ? { country } : {}),
       ...(lang !== undefined ? { lang } : {}),
       ...(pageOptions !== undefined ? { pageOptions } : {}),
+      ...(concurrency !== undefined ? { concurrency } : {}),
     };
     return await this.create(robotName, searchConfig, { formats, ...llm });
   }
