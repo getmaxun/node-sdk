@@ -3,7 +3,8 @@
  */
 
 import { inspect } from 'util';
-import { ChangedPages, ExtractionNotice, PageMetadata, RunError, RunErrorCode, RunResultData, RunStatus } from '../types';
+import { changedPagesFrom } from './monitoring';
+import { ChangedPages, CrawlPageChange, ExtractionNotice, PageMetadata, RunError, RunErrorCode, RunResultData, RunStatus } from '../types';
 
 type DataKey = keyof RunResultData['data'];
 
@@ -166,8 +167,16 @@ export class RunResult {
     return this.raw.changedFormats || [];
   }
 
+  /** Crawl and search robots: URLs added, removed or changed since the previous run. */
   get changedPages(): ChangedPages {
-    return this.raw.changedPages || { added: [], removed: [], changed: [] };
+    if (this.raw.changedPages) return this.raw.changedPages;
+    if (Array.isArray(this.raw.crawlChanges) && this.raw.crawlChanges.length) return changedPagesFrom(this.raw.crawlChanges);
+    return { added: [], removed: [], changed: [] };
+  }
+
+  /** Maxun Cloud, monitored crawl and search robots: each changed page with what changed (`changedFields`). */
+  get crawlChanges(): CrawlPageChange[] {
+    return Array.isArray(this.raw.crawlChanges) ? this.raw.crawlChanges : [];
   }
 
   /** True when an extraction stopped before the source was exhausted (see `notices`). */

@@ -64,7 +64,7 @@ export const CRAWL_KEYS = [
   'respectRobots', 'formats', 'monitor', 'pageOptions', 'allowExternalLinks', 'ignoreQueryParameters',
   'concurrency', ...LLM_KEYS,
 ];
-export const SEARCH_KEYS = ['mode', 'limit', 'timeRange', 'country', 'lang', 'formats', 'pageOptions', 'concurrency', ...LLM_KEYS];
+export const SEARCH_KEYS = ['mode', 'limit', 'timeRange', 'country', 'lang', 'formats', 'pageOptions', 'concurrency', 'monitor', ...LLM_KEYS];
 export const PROMPT_KEYS = ['prompt', 'monitor', 'schema', ...LLM_KEYS];
 
 /**

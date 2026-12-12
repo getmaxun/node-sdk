@@ -58,6 +58,17 @@ The SDK connects to Maxun Cloud by default. For a self-hosted instance, set `MAX
 const maxun = new Maxun({ apiKey: 'your-api-key', baseUrl: 'http://localhost:8080/api/sdk/' });
 ```
 
+### Maxun Cloud and self-hosted
+
+A few features exist only on Maxun Cloud (see [Cloud-only features](#cloud-only-features)). The SDK decides whether it is talking to Maxun Cloud from the `cloud` option, then the `MAXUN_CLOUD` environment variable (`true`/`false`), and otherwise from the base URL: `app.maxun.dev` (the default) or any other `maxun.dev` host is Cloud, anything else is self-hosted. `maxun.client.isCloud` shows the result.
+
+```javascript
+// Maxun Cloud reached through your own hostname or proxy:
+const maxun = new Maxun({ apiKey: 'your-api-key', baseUrl: 'https://maxun-proxy.example.com/api/sdk/', cloud: true });
+```
+
+On a self-hosted server a cloud-only feature throws `CloudOnlyError` (a `MaxunError`, with `error.feature` naming it) before any request is sent, instead of the server silently ignoring it.
+
 ## Everything starts from `maxun`
 
 Each call takes the **robot name** first, then **what to work on** (a URL, a search query or a file), then an optional **options object**. It returns a [`Robot`](https://docs.maxun.dev/sdk/node-sdk/sdk-robot) saved on your account.
@@ -72,7 +83,7 @@ Each call takes the **robot name** first, then **what to work on** (a URL, a sea
 | `maxun.documents.parse(name, file)` | Converts a document to Markdown, HTML, links or a summary | `result.markdown`, ... |
 | `maxun.robots` | Lists, finds and deletes robots of any type | |
 
-`file` can be a local path, a Buffer (pass `{ fileName }`) or a public `http(s)://` URL, which Maxun downloads for you. A document robot can also run on a different document for one run, or have its stored document replaced:
+`file` can be a local path, a Buffer (pass `{ fileName }`) or, on Maxun Cloud, a public `http(s)://` URL, which Maxun downloads for you. On Maxun Cloud a document robot can also run on a different document for one run, or have its stored document replaced:
 
 ```javascript
 const robot = await maxun.documents.extract('Invoice', 'https://example.com/invoice.pdf', 'Total and due date');
@@ -146,7 +157,7 @@ const result = await robot.run();
 console.log(result.searchData);
 ```
 
-`country` and `lang` must be 2-letter codes and are sent lowercase. `formats` and `pageOptions` only apply in `mode: 'scrape'`; the SDK warns when you pass them to a discover search. `concurrency` also applies only in scrape mode and, as for crawls, is lowered to your plan's limit. Each scraped result carries `metadata` like crawl pages.
+`country`, `lang`, `concurrency` and `monitor: true` (compare every run with the previous one; read `result.changedPages`) are Maxun Cloud only. `country` and `lang` must be 2-letter codes and are sent lowercase. `formats` and `pageOptions` only apply in `mode: 'scrape'`; the SDK warns when you pass them to a discover search. `concurrency` also applies only in scrape mode and, as for crawls, is lowered to your plan's limit. Each scraped result carries `metadata` like crawl pages.
 
 ## Page metadata
 
@@ -154,7 +165,7 @@ Scrape results have `result.metadata`, and every crawl page and scraped search r
 
 ## JSON Schema extraction
 
-Give prompt and document extraction a JSON Schema to get data in exactly that shape (keys kept as written), instead of a schema inferred from the prompt. Every run's output is checked against it.
+Maxun Cloud only. Give prompt and document extraction a JSON Schema to get data in exactly that shape (keys kept as written), instead of a schema inferred from the prompt. Every run's output is checked against it.
 
 ```javascript
 const schema = {
@@ -182,6 +193,21 @@ if (result.isTruncated) {
 Results from servers that do not report notices have `isTruncated: false` and `notices: []`.
 
 
+## Cloud-only features
+
+Everything else in this README works on both Maxun Cloud and self-hosted Maxun (`rawHtml`, page options, crawl `allowExternalLinks`/`ignoreQueryParameters`/`concurrency` and robots.txt handling need a self-hosted server recent enough to include them; older servers ignore them). These throw `CloudOnlyError` on a self-hosted server:
+
+| Feature | SDK |
+|---|---|
+| Search country and language filters | `maxun.search(name, query, { country, lang })` |
+| Search concurrency | `maxun.search(name, query, { mode: 'scrape', concurrency })` |
+| Search monitoring | `maxun.search(name, query, { monitor: true })`, `robot.setMonitoring()` on a search robot |
+| Documents from a URL | `maxun.documents.extract/parse(name, 'https://...')`, `robot.run({ documentUrl })` |
+| Replacing a robot's document | `robot.replaceDocument(file)` |
+| Custom JSON Schema | `schema` in `maxun.extract(...)` and `maxun.documents.extract(...)` |
+
+Some results are only filled in by Maxun Cloud and stay empty on self-hosted servers: `notices`/`isTruncated`, run error codes, `result.metadata` and `page.metadata`, and `result.crawlChanges` (per-page changes of monitored crawl and search robots; crawl `changedPages` is computed by the SDK when the server does not compare crawls). Maxun Cloud does not apply `smartQueries` passed to `robot.run()` (the SDK warns); set them on the robot instead.
+
 ## TypeScript
 
 The SDK is written in TypeScript and ships its own types. Options, results and errors are all typed:
@@ -205,6 +231,7 @@ Every API error is a `MaxunError` with `statusCode` and `details`. More specific
 | `ConflictError` | A robot with that name already exists with different settings |
 | `ValidationError` | Maxun rejected the input |
 | `RunFailedError` | A run failed or was aborted; `error.code` says why |
+| `CloudOnlyError` | A Maxun Cloud only feature was used against a self-hosted server (nothing was sent) |
 
 A failed run has an error code: `blocked`, `captcha`, `timeout`, `dns`, `navigation`, `http_error`, `credits`, `aborted` or `internal`. `robot.run()` raises `RunFailedError` with `code` (and `run`, `{ runId, status, error: { code, message } }`); stored runs have `run.errorCode` and `run.runError`, and `run.result.errorCode`.
 

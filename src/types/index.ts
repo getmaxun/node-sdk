@@ -24,6 +24,11 @@ export const DOCUMENT_FORMATS: DocumentFormat[] = ['markdown', 'html', 'links', 
 export const WEBHOOK_EVENTS: WebhookEvent[] = ['run_completed', 'run_failed'];
 /** Maxun Cloud. Self-hosted users set `baseUrl` or MAXUN_BASE_URL. */
 export const DEFAULT_BASE_URL = 'https://app.maxun.dev/api/sdk/';
+/**
+ * Hosts treated as Maxun Cloud when `cloud` is not set: the official API host
+ * (`app.maxun.dev`) and any other `*.maxun.dev` host.
+ */
+export const CLOUD_HOST_SUFFIX = 'maxun.dev';
 
 // ======================
 // Page options
@@ -352,6 +357,15 @@ export interface Config {
   teamId?: string;
   /** Milliseconds for ordinary API calls (default 30000). Runs have no timeout unless you pass one to `run()`. */
   timeout?: number;
+  /**
+   * Whether `baseUrl` is Maxun Cloud. Cloud-only features (search country,
+   * language, concurrency and monitoring, documents from a URL, custom JSON
+   * Schemas) throw `CloudOnlyError` before any request when this is false.
+   * Defaults to the `MAXUN_CLOUD` environment variable ("true"/"false"), else
+   * true when `baseUrl` is on `maxun.dev` (the default) and false otherwise.
+   * Set it to true for a Cloud deployment reached through another hostname.
+   */
+  cloud?: boolean;
 }
 
 export interface ApiResponse<T> {
@@ -387,12 +401,27 @@ export interface RunResultData {
   hasChanges?: boolean;
   changedFormats?: string[];
   changedPages?: ChangedPages;
+  /** Maxun Cloud, monitored crawl and search robots: each page or result that was added, removed or modified. */
+  crawlChanges?: CrawlPageChange[];
   /** True when at least one extraction stopped before the source was exhausted (see `notices`). */
   isTruncated?: boolean;
   /** Why each list, crawl or search extraction stopped. */
   notices?: ExtractionNotice[];
   /** Failed or cancelled runs: why. */
   error?: RunError | null;
+}
+
+/**
+ * One page (crawl) or result (search) that changed since the previous run, as
+ * Maxun Cloud reports it on monitored crawl and search runs. `group` names the
+ * crawl or search the page belongs to; `changedFields` lists what differs on a
+ * `modified` page (`title`, `markdown`, `statusCode`, ...).
+ */
+export interface CrawlPageChange {
+  group?: string;
+  url: string;
+  status: 'added' | 'removed' | 'modified';
+  changedFields: string[];
 }
 
 export interface ChangedPages {
@@ -430,7 +459,7 @@ export interface ExecutionOptions {
   formats?: Format[];
   /** A question for the LLM about the page, this run only (scrape robots). */
   smartQueries?: string;
-  /** Document robots only: run on the document at this public http(s) URL instead of the stored one (this run only). */
+  /** Document robots only, Maxun Cloud only: run on the document at this public http(s) URL instead of the stored one (this run only). */
   documentUrl?: string;
   /** Milliseconds to wait. By default waits until the run finishes. */
   timeout?: number;
@@ -503,6 +532,24 @@ export class RunFailedError extends MaxunError {
     const run = details && typeof details === 'object' && details.run && typeof details.run === 'object' ? details.run : null;
     this.run = run;
     this.code = (details && typeof details === 'object' && details.code) || run?.error?.code || null;
+  }
+}
+
+/**
+ * A Maxun Cloud only feature was used against a self-hosted server. Thrown
+ * before any request is made. `feature` names it. If your server is Maxun Cloud
+ * under another hostname, pass `{ cloud: true }` (or set MAXUN_CLOUD=true).
+ */
+export class CloudOnlyError extends MaxunError {
+  feature: string;
+
+  constructor(feature: string) {
+    super(
+      `${feature} is available on Maxun Cloud only, and this client points at a self-hosted server. ` +
+        'If this server is Maxun Cloud, create the client with { cloud: true } or set MAXUN_CLOUD=true.'
+    );
+    this.name = 'CloudOnlyError';
+    this.feature = feature;
   }
 }
 
@@ -612,6 +659,7 @@ export type SearchTimeRange = 'day' | 'week' | 'month' | 'year';
 /**
  * Search filters. `country` is an ISO 3166-1 alpha-2 code ("us", "de", "gb")
  * and `lang` an ISO 639-1 code ("en", "de"); both are sent lowercase.
+ * `country` and `lang` are Maxun Cloud only.
  */
 export interface SearchFilters {
   timeRange?: SearchTimeRange;
@@ -639,6 +687,7 @@ export interface SearchConfig {
   /**
    * Scrape mode: result pages scraped in parallel, 1-10 (server default 3).
    * Runs use at most your plan's limit; higher values are lowered, not rejected.
+   * Maxun Cloud only.
    */
   concurrency?: number;
 }
@@ -647,4 +696,6 @@ export interface SearchOptions extends LlmOptions {
   name?: string;
   searchConfig: SearchConfig;
   formats?: Format[];
+  /** Maxun Cloud only: compare every run with the previous one (sent as `compareRuns`). */
+  monitor?: boolean;
 }

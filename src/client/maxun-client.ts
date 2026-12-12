@@ -38,7 +38,7 @@ import {
   DOCUMENT_FORMATS,
   WEBHOOK_EVENTS,
 } from '../types';
-import { isDocumentUrl, loadDocument, resolveConfig, warn } from '../utils';
+import { isDocumentUrl, loadDocument, requireCloud, resolveConfig, warn } from '../utils';
 import { RunResult } from '../robot/run-result';
 
 /**
@@ -62,6 +62,29 @@ function connectTimeoutAgents(ms: number): { httpAgent: http.Agent; httpsAgent: 
     httpAgent: limit(new http.Agent({ keepAlive: false })),
     httpsAgent: limit(new https.Agent({ keepAlive: false })),
   };
+}
+
+/**
+ * Cloud-only fields of a search config: `filters.country`, `filters.lang` and
+ * `concurrency`. Self-hosted Maxun ignores them, so they fail here instead.
+ */
+export function checkSearchCloudOnly(client: { isCloud: boolean }, config: Record<string, any> | undefined): void {
+  if (!config || typeof config !== 'object') return;
+  const filters = config.filters && typeof config.filters === 'object' ? config.filters : {};
+  if (filters.country !== undefined && filters.country !== null && filters.country !== '') requireCloud(client, 'Search country filter (country)');
+  if (filters.lang !== undefined && filters.lang !== null && filters.lang !== '') requireCloud(client, 'Search language filter (lang)');
+  if (config.concurrency !== undefined && config.concurrency !== null) requireCloud(client, 'Search concurrency');
+}
+
+/**
+ * Formats for crawl and search robots go in both places: the top-level
+ * `formats` (read by self-hosted Maxun) and the config's `outputFormats` (read
+ * by Maxun Cloud, which ignores the top-level field). A discover search keeps
+ * them out of `outputFormats`, because there they would switch it to scrape mode.
+ */
+function withOutputFormats<T extends Record<string, any>>(config: T, formats: string[] | undefined, discover = false): T {
+  if (!formats || formats.length === 0 || discover || (config as any).outputFormats !== undefined) return config;
+  return { ...config, outputFormats: formats };
 }
 
 /** The SDK calls page options `pageOptions`; the server reads them as `scrapeOptions`. */
@@ -191,6 +214,8 @@ export class Client {
   private apiKey!: string;
   private connectTimeout: number;
   readonly baseUrl: string;
+  /** True when this client talks to Maxun Cloud (see `Config.cloud`). Cloud-only features throw `CloudOnlyError` otherwise. */
+  readonly isCloud: boolean;
 
   constructor(config?: Config) {
     const resolved = resolveConfig(config);
@@ -198,6 +223,7 @@ export class Client {
     Object.defineProperty(this, 'apiKey', { value: resolved.apiKey, enumerable: false, writable: true });
     Object.defineProperty(this, 'axios', { value: undefined, enumerable: false, writable: true });
     this.baseUrl = resolved.baseUrl;
+    this.isCloud = resolved.cloud;
     this.connectTimeout = resolved.timeout;
 
     this.axios = axios.create({
@@ -220,11 +246,11 @@ export class Client {
 
   /** Printing a client shows only where it points, never the API key. */
   [inspect.custom](): string {
-    return `Client { baseUrl: '${this.baseUrl}' }`;
+    return `Client { baseUrl: '${this.baseUrl}', isCloud: ${this.isCloud} }`;
   }
 
-  toJSON(): { baseUrl: string } {
-    return { baseUrl: this.baseUrl };
+  toJSON(): { baseUrl: string; isCloud: boolean } {
+    return { baseUrl: this.baseUrl, isCloud: this.isCloud };
   }
 
   /**
@@ -392,8 +418,20 @@ export class Client {
     const payload: Record<string, any> = {};
     if (options.formats && options.formats.length > 0) payload.formats = options.formats;
     const prompt = options.smartQueries?.trim();
-    if (options.documentUrl) payload.documentUrl = options.documentUrl;
-    if (prompt) payload.promptInstructions = prompt;
+    if (options.documentUrl) {
+      requireCloud(this, 'Running a document robot on a URL (documentUrl)');
+      if (!isDocumentUrl(options.documentUrl)) throw new TypeError('documentUrl must be a public http(s) URL.');
+      payload.documentUrl = options.documentUrl.trim();
+    }
+    if (prompt) {
+      if (this.isCloud) {
+        warn(
+          'Maxun Cloud does not apply smartQueries passed to run(); the robot\'s own smart queries are used. ' +
+            'Set them on the robot instead (maxun.scrape(name, url, { smartQueries })).'
+        );
+      }
+      payload.promptInstructions = prompt;
+    }
 
     try {
       const body = await this.request<RunResultData>({
@@ -519,6 +557,7 @@ export class Client {
     if (!options.prompt || !options.prompt.trim()) {
       throw new Error('prompt is required');
     }
+    if (options.schema) requireCloud(this, 'Custom JSON Schema extraction (schema)');
     const body = await this.request({
       method: 'POST',
       url: '/extract/llm',
@@ -551,6 +590,8 @@ export class Client {
     options?: { robotName?: string; fileName?: string; schema?: Record<string, any> } & LlmOptions
   ): Promise<{ robot: RobotData; extractionSchema: Record<string, any> }> {
     if (!prompt || !prompt.trim()) throw new Error('prompt is required');
+    if (isDocumentUrl(file)) requireCloud(this, 'Documents from a URL');
+    if (options?.schema) requireCloud(this, 'Custom JSON Schema extraction (schema)');
     const form = new FormData();
     appendDocument(form, file, options?.fileName);
     form.append('prompt', prompt.trim());
@@ -595,6 +636,7 @@ export class Client {
     if (invalid.length > 0) {
       throw new Error(`Invalid document formats: ${invalid.join(', ')}. Use any of: ${DOCUMENT_FORMATS.join(', ')}.`);
     }
+    if (isDocumentUrl(file)) requireCloud(this, 'Documents from a URL');
     const form = new FormData();
     appendDocument(form, file, options?.fileName);
     if (options?.robotName) form.append('robotName', options.robotName);
@@ -627,6 +669,7 @@ export class Client {
     file: string | Buffer,
     options?: { fileName?: string }
   ): Promise<{ documentFileName?: string; message?: string }> {
+    requireCloud(this, 'Replacing a robot\'s document (replaceDocument)');
     const form = new FormData();
     appendDocument(form, file, options?.fileName);
     const body = await this.request({
@@ -643,14 +686,17 @@ export class Client {
    * Create a crawl robot to discover and scrape multiple pages
    */
   async createCrawlRobot(url: string, options: CrawlOptions): Promise<RobotData> {
+    // Both servers default to markdown when no format is given, but Maxun Cloud
+    // reads crawl formats only from crawlConfig.outputFormats, so always send them.
+    const formats = options.formats && options.formats.length ? options.formats : ['markdown'];
     const body = await this.request<RobotData>({
       method: 'POST',
       url: '/crawl',
       data: {
         url,
         name: options.name,
-        crawlConfig: withScrapeOptions(options.crawlConfig),
-        ...(options.formats ? { formats: options.formats } : {}),
+        crawlConfig: withOutputFormats(withScrapeOptions(options.crawlConfig), formats),
+        formats,
         ...buildLlmPayload(options),
       },
       timeout: 120000,
@@ -667,13 +713,18 @@ export class Client {
    * Create a search robot to search and scrape search results
    */
   async createSearchRobot(options: SearchOptions): Promise<RobotData> {
+    checkSearchCloudOnly(this, options.searchConfig);
+    if (options.monitor) requireCloud(this, 'Search monitoring (monitor)');
+    const discover = (options.searchConfig?.mode || 'discover') === 'discover';
+    const formats = options.formats && options.formats.length ? options.formats : discover ? undefined : ['markdown'];
     const body = await this.request<RobotData>({
       method: 'POST',
       url: '/search',
       data: {
         name: options.name,
-        searchConfig: withScrapeOptions(options.searchConfig),
-        ...(options.formats ? { formats: options.formats } : {}),
+        searchConfig: withOutputFormats(withScrapeOptions(options.searchConfig), formats, discover),
+        ...(formats ? { formats } : {}),
+        ...(options.monitor !== undefined ? { compareRuns: Boolean(options.monitor) } : {}),
         ...buildLlmPayload(options),
       },
       timeout: 120000,

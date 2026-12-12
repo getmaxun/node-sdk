@@ -36,7 +36,7 @@ after(async () => {
 });
 beforeEach(() => {
   server.reset();
-  maxun = new Maxun({ apiKey: 'k', baseUrl: server.baseUrl });
+  maxun = new Maxun({ apiKey: 'k', baseUrl: server.baseUrl, cloud: true });
 });
 
 // ---------- configuration ----------
@@ -120,12 +120,14 @@ describe('creating robots', () => {
     assert.deepEqual(sent.formats, ['text']);
     assert.deepEqual(sent.crawlConfig, {
       mode: 'domain', limit: 5, maxDepth: 2, includePaths: ['/blog/*'],
-      respectRobots: true, useSitemap: true, followLinks: true,
+      respectRobots: true, useSitemap: true, followLinks: true, outputFormats: ['text'],
     });
     await maxun.crawl('Docs 2', 'https://e.com');
     assert.deepEqual(server.last('POST /crawl').json.crawlConfig, {
       mode: 'domain', limit: 50, maxDepth: 3, respectRobots: true, useSitemap: true, followLinks: true,
+      outputFormats: ['markdown'],
     });
+    assert.deepEqual(server.last('POST /crawl').json.formats, ['markdown']);
     await assert.rejects(maxun.crawl('Docs', 'https://e.com', { max_depth: 1 } as any), /unknown option: max_depth/);
   });
 
@@ -539,8 +541,8 @@ describe('change monitoring', () => {
     await (await maxun.robots.get('c1')).run();
     assert.ok(!server.called('GET /robots/c1/runs'));
 
-    server.on('GET /robots/s1', { body: { data: robotRecord('s1', 'search') } });
-    await assert.rejects((await maxun.robots.get('s1')).setMonitoring(true), /scrape, crawl and extract/);
+    server.on('GET /robots/d1', { body: { data: robotRecord('d1', 'doc-parse') } });
+    await assert.rejects((await maxun.robots.get('d1')).setMonitoring(true), /scrape, crawl, extract and search/);
   });
 
   test('warns when an existing extract robot is returned unchanged', async () => {
@@ -767,7 +769,7 @@ describe('crawl and search options, schemas, run errors and page metadata', () =
     await maxun.crawl('Docs', 'https://e.com', { allowExternalLinks: true, ignoreQueryParameters: true, concurrency: 8 });
     assert.deepEqual(server.last('POST /crawl').json.crawlConfig, {
       mode: 'domain', limit: 50, maxDepth: 3, respectRobots: true, useSitemap: true, followLinks: true,
-      allowExternalLinks: true, ignoreQueryParameters: true, concurrency: 8,
+      allowExternalLinks: true, ignoreQueryParameters: true, concurrency: 8, outputFormats: ['markdown'],
     });
     // Above 10 or above the plan limit is lowered by the server, so it is sent as given.
     await maxun.crawl.create('Docs', 'https://e.com', { concurrency: 20 });
@@ -782,7 +784,7 @@ describe('crawl and search options, schemas, run errors and page metadata', () =
   test('search sends concurrency in searchConfig', async () => {
     server.on('POST /search', { status: 201, body: { data: robotRecord('r1', 'search') } });
     await maxun.search('AI', 'AI news', { mode: 'scrape', concurrency: 5 });
-    assert.deepEqual(server.last('POST /search').json.searchConfig, { query: 'AI news', mode: 'scrape', limit: 10, concurrency: 5 });
+    assert.deepEqual(server.last('POST /search').json.searchConfig, { query: 'AI news', mode: 'scrape', limit: 10, concurrency: 5, outputFormats: ['markdown'] });
     await assert.rejects(maxun.search('AI', 'AI news', { mode: 'scrape', concurrency: -1 }), /concurrency/);
     const warnings = await captureWarnings(() => maxun.search('AI', 'AI news', { concurrency: 2 }));
     assert.ok(warnings.some((w) => /concurrency only applies in mode 'scrape'/.test(w)));

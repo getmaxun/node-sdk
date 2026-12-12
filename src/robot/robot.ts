@@ -18,14 +18,16 @@ import {
 } from '../types';
 import { inspect } from 'util';
 import { Client } from '../client/maxun-client';
-import { parseTime, warn } from '../utils';
+import { parseTime, requireCloud, warn } from '../utils';
 import { checkPageOptions } from '../page-options';
 import { RunResult } from './run-result';
 import { Run } from './run';
-import { compareCrawl, crawlDiff, crawlPages, previousSuccessfulRun } from './monitoring';
+import { changedPagesFrom, compareCrawl, crawlDiff, crawlPages, previousSuccessfulRun } from './monitoring';
 
-/** Robot types that support change monitoring. */
-export const MONITORABLE_TYPES: RobotType[] = ['scrape', 'crawl', 'extract'];
+/** Robot types that support change monitoring (`search`: Maxun Cloud only). */
+export const MONITORABLE_TYPES: RobotType[] = ['scrape', 'crawl', 'extract', 'search'];
+/** Robot types whose monitoring only Maxun Cloud supports. */
+export const CLOUD_ONLY_MONITORING_TYPES: RobotType[] = ['search'];
 
 export class Robot {
   protected client!: Client;
@@ -110,17 +112,23 @@ export class Robot {
     const raw = await this.client.executeRaw(this.id, options);
     const result: RunResultData = { ...raw, data: { ...(raw.data || {}) } };
     await this.addMissingOutputs(result, (options?.formats as Format[]) || this.formats);
-    if (this.type === 'crawl' && this.isMonitoring) {
+    if (Array.isArray(result.crawlChanges) && result.crawlChanges.length > 0) {
+      result.changedPages = changedPagesFrom(result.crawlChanges);
+    } else if (this.type === 'crawl' && this.isMonitoring) {
       await this.compareCrawlRun(result);
     }
     return new RunResult(result, { monitored: this.isMonitoring });
   }
 
-  /** The run endpoint leaves out links and document-extract data, so read them from the stored run. */
+  /**
+   * The run endpoint leaves out links, document-extract data and a scrape's
+   * page metadata, so read them from the stored run.
+   */
   private async addMissingOutputs(result: RunResultData, formats: string[]): Promise<void> {
     const wantsLinks = formats.includes('links');
     const isDocument = this.type === 'doc-extract';
-    if (!(wantsLinks || isDocument) || !result.runId) return;
+    const wantsMetadata = this.type === 'scrape' && result.data.metadata === undefined;
+    if (!(wantsLinks || isDocument || wantsMetadata) || !result.runId) return;
     let run: RunData;
     try {
       run = await this.client.getRun(this.id, result.runId);
@@ -135,6 +143,10 @@ export class Robot {
     }
     if (isDocument) {
       result.data.documentData = output.scrapeDoc?.data;
+    }
+    if (wantsMetadata) {
+      const metadata = output.scrape?.metadata ?? output.metadata;
+      if (metadata && typeof metadata === 'object') result.data.metadata = metadata;
     }
   }
 
@@ -211,13 +223,17 @@ export class Robot {
   // ---------- monitoring ----------
 
   /**
-   * Turn change monitoring on or off (scrape, crawl and extract robots). When
+   * Turn change monitoring on or off (scrape, crawl and extract robots; search
+   * robots on Maxun Cloud only). When
    * on, every run is compared with the previous successful run; see
    * `result.hasChanges` and `getRunDiff()`.
    */
   async setMonitoring(enabled: boolean = true): Promise<void> {
     if (enabled && !MONITORABLE_TYPES.includes(this.type as RobotType)) {
-      throw new Error(`Change monitoring works for scrape, crawl and extract robots, not ${this.type} robots.`);
+      throw new Error(`Change monitoring works for scrape, crawl, extract and search robots, not ${this.type} robots.`);
+    }
+    if (enabled && CLOUD_ONLY_MONITORING_TYPES.includes(this.type as RobotType)) {
+      requireCloud(this.client, 'Search monitoring');
     }
     await this.update({ meta: { compareRuns: Boolean(enabled) } as any });
   }

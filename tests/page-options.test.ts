@@ -20,7 +20,7 @@ after(async () => {
 });
 beforeEach(() => {
   server.reset();
-  maxun = new Maxun({ apiKey: 'k', baseUrl: server.baseUrl });
+  maxun = new Maxun({ apiKey: 'k', baseUrl: server.baseUrl, cloud: true });
 });
 
 const PAGE_OPTIONS = {
@@ -107,7 +107,7 @@ describe('crawl page options', () => {
     assert.deepEqual(sent.formats, ['rawHtml']);
     assert.deepEqual(sent.crawlConfig, {
       mode: 'domain', limit: 5, maxDepth: 3, respectRobots: true, useSitemap: true, followLinks: true,
-      scrapeOptions: PAGE_OPTIONS,
+      scrapeOptions: PAGE_OPTIONS, outputFormats: ['rawHtml'],
     });
     assert.ok(!('pageOptions' in sent.crawlConfig));
 
@@ -152,7 +152,7 @@ describe('search filters and page options', () => {
     const sent = server.last('POST /search').json;
     assert.deepEqual(sent.formats, ['rawHtml']);
     assert.deepEqual(sent.searchConfig, {
-      query: 'q', mode: 'scrape', limit: 10, scrapeOptions: { onlyMainContent: false, waitFor: 500 },
+      query: 'q', mode: 'scrape', limit: 10, scrapeOptions: { onlyMainContent: false, waitFor: 500 }, outputFormats: ['rawHtml'],
     });
 
     const warnings = await captureWarnings(() => maxun.search('D', 'q', { pageOptions: { blockAds: true } }));

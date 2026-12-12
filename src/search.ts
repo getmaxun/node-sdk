@@ -12,6 +12,11 @@ import { warn } from './utils';
 export interface SearchCreateOptions extends LlmOptions {
   /** What to capture from each result in scrape mode. Defaults to ['markdown']. */
   formats?: Format[];
+  /**
+   * Maxun Cloud only: compare every run with the previous one and report the
+   * results that were added, removed or changed (`result.changedPages`).
+   */
+  monitor?: boolean;
 }
 
 /** Options for `maxun.search(name, query, options)`. */
@@ -22,9 +27,9 @@ export interface SearchCallOptions extends SearchCreateOptions {
   limit?: number;
   /** Only results from the past day, week, month or year. */
   timeRange?: SearchTimeRange;
-  /** Results for this country: an ISO 3166-1 alpha-2 code such as 'us', 'de' or 'gb'. */
+  /** Maxun Cloud only. Results for this country: an ISO 3166-1 alpha-2 code such as 'us', 'de' or 'gb'. */
   country?: string;
-  /** Results in this language: an ISO 639-1 code such as 'en' or 'de'. */
+  /** Maxun Cloud only. Results in this language: an ISO 639-1 code such as 'en' or 'de'. */
   lang?: string;
   /** Scrape mode: how every result page is loaded and cleaned. Sent as `searchConfig.scrapeOptions`. */
   pageOptions?: PageOptions;
@@ -32,6 +37,7 @@ export interface SearchCallOptions extends SearchCreateOptions {
    * Scrape mode: result pages scraped in parallel, 1-10 (server default 3).
    * Runs use at most your plan's limit (None 1, Trial 2, Pay as you go 3,
    * Starter 3, Growth 5, Pro 8, Elite 10); higher values are lowered, not rejected.
+   * Maxun Cloud only.
    */
   concurrency?: number;
 }
@@ -96,11 +102,12 @@ export class Search extends Resource {
       warn("pageOptions only apply in mode 'scrape'; a discover search does not open the result pages. Pass mode: 'scrape' to scrape each result.");
     }
 
-    const { formats, ...llm } = options || {};
+    const { formats, monitor, ...llm } = options || {};
     const robot = await this.client.createSearchRobot({
       name,
       searchConfig: config,
       ...(formats ? { formats: checkFormats(formats) } : {}),
+      ...(monitor !== undefined ? { monitor } : {}),
       ...llm,
     });
 
@@ -120,7 +127,7 @@ export class Search extends Resource {
     }
     checkOptions(options, call);
     checkKeys(options, SEARCH_KEYS, call);
-    const { mode = 'discover', limit = 10, timeRange, country, lang, pageOptions, concurrency, formats, ...llm } = options;
+    const { mode = 'discover', limit = 10, timeRange, country, lang, pageOptions, concurrency, formats, monitor, ...llm } = options;
     const searchConfig: SearchConfig = {
       query: query.trim(),
       mode,
@@ -131,6 +138,6 @@ export class Search extends Resource {
       ...(pageOptions !== undefined ? { pageOptions } : {}),
       ...(concurrency !== undefined ? { concurrency } : {}),
     };
-    return await this.create(robotName, searchConfig, { formats, ...llm });
+    return await this.create(robotName, searchConfig, { formats, monitor, ...llm });
   }
 }

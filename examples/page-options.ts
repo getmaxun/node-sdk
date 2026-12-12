@@ -51,7 +51,7 @@ async function main() {
   const search = await maxun.search('KI Nachrichten', 'KI Modelle', {
     mode: 'scrape',
     limit: 5,
-    country: 'de',
+    country: 'de',                 // country and lang: Maxun Cloud only
     lang: 'de',
     timeRange: 'month',
     pageOptions: { waitFor: 1000 },

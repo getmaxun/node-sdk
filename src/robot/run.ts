@@ -49,6 +49,7 @@ export function resultFromRun(raw: RunData, monitored?: boolean): RunResult {
       : notices.some((notice: any) => notice && notice.truncated === true),
     hasChanges: Boolean(raw.hasChanges),
     changedFormats: output._comparison?.changedFormats || [],
+    ...(Array.isArray(output._comparison?.crawlChanges) ? { crawlChanges: output._comparison.crawlChanges } : {}),
     data: {
       textData: output.scrapeSchema || {},
       listData,
