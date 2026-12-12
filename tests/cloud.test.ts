@@ -7,7 +7,7 @@
 
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { FakeMaxun, robotRecord, RUN_RESULT, captureWarnings } from './fake-server';
+import { FakeMaxun, robotRecord, RUN_RESULT, captureWarnings, asCloud } from './fake-server';
 import { Maxun, Client, CloudOnlyError, MaxunError, isCloudUrl } from '../src';
 
 const server = new FakeMaxun();
@@ -22,7 +22,7 @@ after(async () => {
 });
 beforeEach(() => {
   server.reset();
-  cloud = new Maxun({ apiKey: 'k', baseUrl: server.baseUrl, cloud: true });
+  cloud = asCloud(new Maxun({ apiKey: 'k', baseUrl: server.baseUrl }));
   selfHosted = new Maxun({ apiKey: 'k', baseUrl: server.baseUrl });
 });
 
@@ -39,28 +39,9 @@ describe('cloud detection', () => {
     assert.equal(isCloudUrl('not a url'), false);
   });
 
-  test('the cloud option and MAXUN_CLOUD override the detection', () => {
-    const saved = process.env.MAXUN_CLOUD;
-    try {
-      assert.equal(new Client({ apiKey: 'k', baseUrl: 'https://scraper.example.com/api/sdk', cloud: true }).isCloud, true);
-      assert.equal(new Client({ apiKey: 'k', cloud: false }).isCloud, false);
-      process.env.MAXUN_CLOUD = 'true';
-      assert.equal(new Client({ apiKey: 'k', baseUrl: 'http://localhost:8080/api/sdk' }).isCloud, true);
-      process.env.MAXUN_CLOUD = '0';
-      assert.equal(new Client({ apiKey: 'k' }).isCloud, false);
-      assert.equal(new Client({ apiKey: 'k', cloud: true }).isCloud, true);
-      process.env.MAXUN_CLOUD = 'maybe';
-      assert.throws(() => new Client({ apiKey: 'k' }), /MAXUN_CLOUD must be true or false/);
-      delete process.env.MAXUN_CLOUD;
-      assert.throws(() => new Client({ apiKey: 'k', cloud: 'yes' as any }), /cloud must be true or false/);
-    } finally {
-      if (saved === undefined) delete process.env.MAXUN_CLOUD;
-      else process.env.MAXUN_CLOUD = saved;
-    }
-  });
-
-  test('a printed client shows whether it is Maxun Cloud', () => {
-    assert.deepEqual(cloud.client.toJSON(), { baseUrl: server.baseUrl, isCloud: true });
+  test('there is no extra configuration: the base URL decides', () => {
+    assert.deepEqual(new Client({ apiKey: 'k' }).toJSON(), { baseUrl: 'https://app.maxun.dev/api/sdk/' });
+    assert.equal(selfHosted.client.isCloud, false);
   });
 });
 

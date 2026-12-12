@@ -214,7 +214,7 @@ export class Client {
   private apiKey!: string;
   private connectTimeout: number;
   readonly baseUrl: string;
-  /** True when this client talks to Maxun Cloud (see `Config.cloud`). Cloud-only features throw `CloudOnlyError` otherwise. */
+  /** True when `baseUrl` is Maxun Cloud (the default, or any maxun.dev host). Cloud-only features throw `CloudOnlyError` otherwise. */
   readonly isCloud: boolean;
 
   constructor(config?: Config) {
@@ -246,11 +246,11 @@ export class Client {
 
   /** Printing a client shows only where it points, never the API key. */
   [inspect.custom](): string {
-    return `Client { baseUrl: '${this.baseUrl}', isCloud: ${this.isCloud} }`;
+    return `Client { baseUrl: '${this.baseUrl}' }`;
   }
 
-  toJSON(): { baseUrl: string; isCloud: boolean } {
-    return { baseUrl: this.baseUrl, isCloud: this.isCloud };
+  toJSON(): { baseUrl: string } {
+    return { baseUrl: this.baseUrl };
   }
 
   /**

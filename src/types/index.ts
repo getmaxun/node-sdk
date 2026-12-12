@@ -25,7 +25,7 @@ export const WEBHOOK_EVENTS: WebhookEvent[] = ['run_completed', 'run_failed'];
 /** Maxun Cloud. Self-hosted users set `baseUrl` or MAXUN_BASE_URL. */
 export const DEFAULT_BASE_URL = 'https://app.maxun.dev/api/sdk/';
 /**
- * Hosts treated as Maxun Cloud when `cloud` is not set: the official API host
+ * Hosts treated as Maxun Cloud: the official API host
  * (`app.maxun.dev`) and any other `*.maxun.dev` host.
  */
 export const CLOUD_HOST_SUFFIX = 'maxun.dev';
@@ -357,15 +357,6 @@ export interface Config {
   teamId?: string;
   /** Milliseconds for ordinary API calls (default 30000). Runs have no timeout unless you pass one to `run()`. */
   timeout?: number;
-  /**
-   * Whether `baseUrl` is Maxun Cloud. Cloud-only features (search country,
-   * language, concurrency and monitoring, documents from a URL, custom JSON
-   * Schemas) throw `CloudOnlyError` before any request when this is false.
-   * Defaults to the `MAXUN_CLOUD` environment variable ("true"/"false"), else
-   * true when `baseUrl` is on `maxun.dev` (the default) and false otherwise.
-   * Set it to true for a Cloud deployment reached through another hostname.
-   */
-  cloud?: boolean;
 }
 
 export interface ApiResponse<T> {
@@ -537,8 +528,8 @@ export class RunFailedError extends MaxunError {
 
 /**
  * A Maxun Cloud only feature was used against a self-hosted server. Thrown
- * before any request is made. `feature` names it. If your server is Maxun Cloud
- * under another hostname, pass `{ cloud: true }` (or set MAXUN_CLOUD=true).
+ * before any request is made. `feature` names it. The client uses Maxun
+ * Cloud when `baseUrl` is left at its default (or is any `maxun.dev` host).
  */
 export class CloudOnlyError extends MaxunError {
   feature: string;
@@ -546,7 +537,7 @@ export class CloudOnlyError extends MaxunError {
   constructor(feature: string) {
     super(
       `${feature} is available on Maxun Cloud only, and this client points at a self-hosted server. ` +
-        'If this server is Maxun Cloud, create the client with { cloud: true } or set MAXUN_CLOUD=true.'
+        'Maxun Cloud is used when baseUrl is left unset (https://app.maxun.dev/api/sdk/).'
     );
     this.name = 'CloudOnlyError';
     this.feature = feature;

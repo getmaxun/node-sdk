@@ -3,5 +3,3 @@ MAXUN_API_KEY=
 MAXUN_BASE_URL=http://localhost:8080/api/sdk
 # Optional, Maxun Cloud teams only
 MAXUN_TEAM_ID=
-# Optional: true or false. Defaults to true only for maxun.dev base URLs; set true for Maxun Cloud behind another hostname.
-# MAXUN_CLOUD=false

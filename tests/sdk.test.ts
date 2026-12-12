@@ -10,6 +10,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { FakeMaxun, robotRecord, RUN_RESULT, captureWarnings } from './fake-server';
+import { asCloud } from './fake-server';
 import {
   Maxun,
   Scrape,
@@ -36,7 +37,7 @@ after(async () => {
 });
 beforeEach(() => {
   server.reset();
-  maxun = new Maxun({ apiKey: 'k', baseUrl: server.baseUrl, cloud: true });
+  maxun = asCloud(new Maxun({ apiKey: 'k', baseUrl: server.baseUrl }));
 });
 
 // ---------- configuration ----------

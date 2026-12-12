@@ -39,14 +39,6 @@ export function isCloudUrl(baseUrl: string): boolean {
   }
 }
 
-function parseCloudFlag(value: string | undefined): boolean | undefined {
-  if (value === undefined || value.trim() === '') return undefined;
-  const v = value.trim().toLowerCase();
-  if (['1', 'true', 'yes', 'on'].includes(v)) return true;
-  if (['0', 'false', 'no', 'off'].includes(v)) return false;
-  throw new Error(`MAXUN_CLOUD must be true or false, not "${value}".`);
-}
-
 /** Throw `CloudOnlyError` for `feature` unless the client points at Maxun Cloud. */
 export function requireCloud(client: { isCloud: boolean }, feature: string): void {
   if (!client.isCloud) throw new CloudOnlyError(feature);
@@ -60,15 +52,12 @@ export function resolveConfig(config: Config = {}): ResolvedConfig {
     throw new Error('No API key. Pass { apiKey } or set the MAXUN_API_KEY environment variable.');
   }
   const baseUrl = config.baseUrl || env.MAXUN_BASE_URL || DEFAULT_BASE_URL;
-  if (config.cloud !== undefined && typeof config.cloud !== 'boolean') {
-    throw new TypeError('cloud must be true or false.');
-  }
   return {
     apiKey,
     baseUrl,
     teamId: config.teamId || env.MAXUN_TEAM_ID || undefined,
     timeout: config.timeout ?? 30000,
-    cloud: config.cloud ?? parseCloudFlag(env.MAXUN_CLOUD) ?? isCloudUrl(baseUrl),
+    cloud: isCloudUrl(baseUrl),
   };
 }
 

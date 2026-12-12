@@ -58,16 +58,7 @@ The SDK connects to Maxun Cloud by default. For a self-hosted instance, set `MAX
 const maxun = new Maxun({ apiKey: 'your-api-key', baseUrl: 'http://localhost:8080/api/sdk/' });
 ```
 
-### Maxun Cloud and self-hosted
-
-A few features exist only on Maxun Cloud (see [Cloud-only features](#cloud-only-features)). The SDK decides whether it is talking to Maxun Cloud from the `cloud` option, then the `MAXUN_CLOUD` environment variable (`true`/`false`), and otherwise from the base URL: `app.maxun.dev` (the default) or any other `maxun.dev` host is Cloud, anything else is self-hosted. `maxun.client.isCloud` shows the result.
-
-```javascript
-// Maxun Cloud reached through your own hostname or proxy:
-const maxun = new Maxun({ apiKey: 'your-api-key', baseUrl: 'https://maxun-proxy.example.com/api/sdk/', cloud: true });
-```
-
-On a self-hosted server a cloud-only feature throws `CloudOnlyError` (a `MaxunError`, with `error.feature` naming it) before any request is sent, instead of the server silently ignoring it.
+A few features exist only on Maxun Cloud (see [Cloud-only features](#cloud-only-features)). On a self-hosted server a cloud-only feature throws `CloudOnlyError` (a `MaxunError`, with `error.feature` naming it) before any request is sent, instead of the server silently ignoring it.
 
 ## Everything starts from `maxun`
 

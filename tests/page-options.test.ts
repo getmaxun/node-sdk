@@ -7,6 +7,7 @@
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeMaxun, robotRecord, captureWarnings } from './fake-server';
+import { asCloud } from './fake-server';
 import { Maxun, SCRAPE_FORMATS } from '../src';
 
 const server = new FakeMaxun();
@@ -20,7 +21,7 @@ after(async () => {
 });
 beforeEach(() => {
   server.reset();
-  maxun = new Maxun({ apiKey: 'k', baseUrl: server.baseUrl, cloud: true });
+  maxun = asCloud(new Maxun({ apiKey: 'k', baseUrl: server.baseUrl }));
 });
 
 const PAGE_OPTIONS = {
