@@ -5,14 +5,20 @@
 import { ExtractBuilder } from './builders/extract-builder';
 import { Robot } from './robot/robot';
 import { Resource } from './resource';
-import { LlmOptions, RobotType } from './types';
+import { JsonSchema, LlmOptions, RobotType } from './types';
 import { checkName, checkUrl, looksLikeUrl } from './naming';
-import { checkKeys, checkOptions, PROMPT_KEYS } from './scrape';
+import { checkKeys, checkOptions, checkSchema, PROMPT_KEYS } from './scrape';
 
 /** Options for `maxun.extract(name, url, { prompt })` or `maxun.extract(name, { prompt })`. */
 export interface ExtractPromptCallOptions extends LlmOptions {
   /** What to extract, in plain English. */
   prompt: string;
+  /**
+   * A JSON Schema for the output. When given, the model returns data in exactly
+   * this shape (keys kept as written) and every run is checked against it,
+   * instead of a schema inferred from the prompt.
+   */
+  schema?: JsonSchema | Record<string, any>;
   /** Compare every run with the previous successful run. */
   monitor?: boolean;
 }
@@ -30,6 +36,13 @@ export interface PromptExtractOptions extends LlmOptions {
   url?: string;
   /** Robot name. */
   name?: string;
+  /**
+   * A JSON Schema for the output. When given, the model returns data in exactly
+   * this shape (keys kept as written) and every run is checked against it,
+   * instead of a schema inferred from the prompt.
+   */
+  schema?: JsonSchema | Record<string, any>;
+
   /** Compare every run with the previous successful run. */
   monitor?: boolean;
 }
@@ -73,6 +86,7 @@ export class Extract extends Resource {
    */
   async fromPrompt(options: PromptExtractOptions): Promise<Robot> {
     const { name, ...rest } = options;
+    checkSchema(rest.schema);
     const result = await this.client.extractWithLLM({ ...rest, robotName: name });
     return new Robot(this.client, await this.client.getRobot(result.robotId));
   }
@@ -112,8 +126,8 @@ export class Extract extends Resource {
     const target = url === undefined ? undefined : checkUrl(url, call);
     checkKeys(options, PROMPT_KEYS, call);
     if (!options.prompt || !options.prompt.trim()) throw new Error('prompt is required');
-    const { prompt, monitor, ...llm } = options;
-    return await this.fromPrompt({ prompt: prompt.trim(), url: target, monitor, ...llm, name: robotName });
+    const { prompt, monitor, schema, ...llm } = options;
+    return await this.fromPrompt({ prompt: prompt.trim(), url: target, monitor, schema, ...llm, name: robotName });
   }
 
   /**

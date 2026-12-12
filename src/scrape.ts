@@ -61,10 +61,32 @@ const LLM_KEYS = ['llmProvider', 'llmModel', 'llmApiKey', 'llmBaseUrl'];
 export const SCRAPE_KEYS = ['formats', 'smartQueries', 'monitor', 'pageOptions', ...LLM_KEYS];
 export const CRAWL_KEYS = [
   'mode', 'limit', 'maxDepth', 'includePaths', 'excludePaths', 'useSitemap', 'followLinks',
-  'respectRobots', 'formats', 'monitor', 'pageOptions', ...LLM_KEYS,
+  'respectRobots', 'formats', 'monitor', 'pageOptions', 'allowExternalLinks', 'ignoreQueryParameters',
+  'concurrency', ...LLM_KEYS,
 ];
-export const SEARCH_KEYS = ['mode', 'limit', 'timeRange', 'country', 'lang', 'formats', 'pageOptions', ...LLM_KEYS];
-export const PROMPT_KEYS = ['prompt', 'monitor', ...LLM_KEYS];
+export const SEARCH_KEYS = ['mode', 'limit', 'timeRange', 'country', 'lang', 'formats', 'pageOptions', 'concurrency', 'monitor', ...LLM_KEYS];
+export const PROMPT_KEYS = ['prompt', 'monitor', 'schema', ...LLM_KEYS];
+
+/**
+ * Check `concurrency`: a whole number of at least 1. The server lowers values
+ * above 10 or above your plan's limit, so only obviously wrong values are refused here.
+ */
+export function checkConcurrency(value: unknown, field = 'concurrency'): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    throw new TypeError(`${field} must be a whole number of at least 1 (pages processed in parallel), e.g. 3.`);
+  }
+  return value;
+}
+
+/** Check a user JSON Schema: it must be a plain object. The server checks the keywords and limits. */
+export function checkSchema(value: unknown, field = 'schema'): Record<string, any> | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError(`${field} must be a JSON Schema object, e.g. { type: 'object', properties: { price: { type: 'number' } } }.`);
+  }
+  return value as Record<string, any>;
+}
 
 export function checkFormats(formats: Format[] | undefined, allowed: string[] = SCRAPE_FORMATS): Format[] | undefined {
   if (!formats) return undefined;

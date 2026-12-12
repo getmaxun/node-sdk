@@ -23,13 +23,14 @@ export type { CrawlCreateOptions, CrawlCallOptions } from './crawl';
 export { Search } from './search';
 export type { SearchCreateOptions, SearchCallOptions } from './search';
 export { Documents } from './documents';
-export type { DocumentOptions, DocumentParseOptions } from './documents';
+export type { DocumentOptions, DocumentExtractOptions, DocumentParseOptions } from './documents';
 
 export { Robot } from './robot/robot';
 export { RunResult } from './robot/run-result';
 export { Run } from './robot/run';
 export type { RunSummary } from './robot/run';
-export { Client, buildLlmPayload } from './client/maxun-client';
+export { Client, buildLlmPayload, checkSearchCloudOnly } from './client/maxun-client';
+export { isCloudUrl } from './utils';
 export { ExtractBuilder } from './builders/extract-builder';
 export { WorkflowBuilder } from './builders/workflow-builder';
 

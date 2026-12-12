@@ -58,6 +58,8 @@ The SDK connects to Maxun Cloud by default. For a self-hosted instance, set `MAX
 const maxun = new Maxun({ apiKey: 'your-api-key', baseUrl: 'http://localhost:8080/api/sdk/' });
 ```
 
+A few features exist only on Maxun Cloud (see [Cloud-only features](#cloud-only-features)). On a self-hosted server a cloud-only feature throws `CloudOnlyError` (a `MaxunError`, with `error.feature` naming it) before any request is sent, instead of the server silently ignoring it.
+
 ## Everything starts from `maxun`
 
 Each call takes the **robot name** first, then **what to work on** (a URL, a search query or a file), then an optional **options object**. It returns a [`Robot`](https://docs.maxun.dev/sdk/node-sdk/sdk-robot) saved on your account.
@@ -71,6 +73,14 @@ Each call takes the **robot name** first, then **what to work on** (a URL, a sea
 | `maxun.documents.extract(name, file, prompt)` | Extracts data from a PDF, DOCX, XLSX, CSV, JPG or PNG | `result.documentData` |
 | `maxun.documents.parse(name, file)` | Converts a document to Markdown, HTML, links or a summary | `result.markdown`, ... |
 | `maxun.robots` | Lists, finds and deletes robots of any type | |
+
+`file` can be a local path, a Buffer (pass `{ fileName }`) or, on Maxun Cloud, a public `http(s)://` URL, which Maxun downloads for you. On Maxun Cloud a document robot can also run on a different document for one run, or have its stored document replaced:
+
+```javascript
+const robot = await maxun.documents.extract('Invoice', 'https://example.com/invoice.pdf', 'Total and due date');
+await robot.run({ documentUrl: 'https://example.com/another-invoice.pdf' }); // this run only
+await robot.replaceDocument('./new-invoice.pdf'); // or a Buffer, or an http(s) URL
+```
 
 The name is required. It is how the robot appears in the Maxun dashboard. Unknown options throw an error instead of being silently ignored.
 
@@ -109,12 +119,17 @@ const robot = await maxun.crawl('Docs', 'https://docs.example.com', {
   includePaths: ['/guides/'],
   formats: ['markdown'],
   pageOptions: { onlyMainContent: true, excludeTags: ['nav'], blockAds: true },
+  allowExternalLinks: false,           // also follow links to other domains (default false)
+  ignoreQueryParameters: true,         // /a?x=1 and /a?x=2 count as one page (default false)
+  concurrency: 5,                      // pages loaded in parallel, 1-10 (default 3)
 });
 const result = await robot.run();
-for (const page of result.crawlData) console.log(page.metadata?.url ?? page.url);
+for (const page of result.crawlData) console.log(page.metadata?.finalUrl ?? page.url, page.metadata?.statusCode);
 ```
 
 `pageOptions` takes the same keys as for scrape, except `mobile`, and applies to every page. Larger `limit` and `maxDepth` values are lowered to the server maximum.
+
+`concurrency` must be a whole number of at least 1. Runs use at most your plan's limit (None 1, Trial 2, Pay as you go 3, Starter 3, Growth 5, Pro 8, Elite 10): a higher value is lowered, not rejected. External links are still bounded by `limit`, `maxDepth` and robots.txt.
 
 ## Search
 
@@ -127,16 +142,37 @@ const robot = await maxun.search('AI news', 'AI model releases', {
   lang: 'de',                          // ISO 639-1
   formats: ['markdown'],
   pageOptions: { waitFor: 1000 },      // scrape mode only
+  concurrency: 5,                      // scrape mode only: results scraped in parallel, 1-10 (default 3)
 });
 const result = await robot.run();
 console.log(result.searchData);
 ```
 
-`country` and `lang` must be 2-letter codes and are sent lowercase. `formats` and `pageOptions` only apply in `mode: 'scrape'`; the SDK warns when you pass them to a discover search.
+`country`, `lang`, `concurrency` and `monitor: true` (compare every run with the previous one; read `result.changedPages`) are Maxun Cloud only. `country` and `lang` must be 2-letter codes and are sent lowercase. `formats` and `pageOptions` only apply in `mode: 'scrape'`; the SDK warns when you pass them to a discover search. `concurrency` also applies only in scrape mode and, as for crawls, is lowered to your plan's limit. Each scraped result carries `metadata` like crawl pages.
+
+## Page metadata
+
+Scrape results have `result.metadata`, and every crawl page and scraped search result has `page.metadata`, with what the browser saw: `{ statusCode, finalUrl, title, description, language }` (`statusCode`, `title`, `description` and `language` may be `null`). A page that answers with HTTP 400 or higher keeps whatever content it returned and adds a notice with `stopReason: 'http_error'`.
+
+## JSON Schema extraction
+
+Maxun Cloud only. Give prompt and document extraction a JSON Schema to get data in exactly that shape (keys kept as written), instead of a schema inferred from the prompt. Every run's output is checked against it.
+
+```javascript
+const schema = {
+  type: 'object',
+  properties: { name: { type: 'string' }, price: { type: 'number' } },
+  required: ['name', 'price'],
+};
+await maxun.extract('Products', 'https://example.com/shop', { prompt: 'All products', schema });
+await maxun.documents.extract('Invoice', './invoice.pdf', 'Totals', { schema }); // root must be an object
+```
+
+The server accepts a draft-07 subset: `type`, `properties`, `items`, `required`, `enum`, `description`, `title`, `format`, `additionalProperties` (boolean) and `$schema`. `$ref`, `oneOf`/`anyOf`/`allOf` and conditionals are rejected with a `ValidationError`, as are schemas over 32 KB, deeper than 6 levels or with more than 200 properties.
 
 ## Truncated results
 
-Every run result has `isTruncated` and `notices`. `notices` says why each list, crawl or search extraction stopped (`stopReason`: `limit_reached`, `no_more_pages`, `max_iterations`, `time_limit`, `no_progress`, `error` or `page_limit_default_applied`, plus `itemsCollected`). `isTruncated` is `true` when one of them stopped before the source was exhausted for a reason other than your own limit:
+Every run result has `isTruncated` and `notices`. `notices` says why each list, crawl or search extraction stopped (`stopReason`: `limit_reached`, `no_more_pages`, `max_iterations`, `time_limit`, `no_progress`, `error`, `page_limit_default_applied`, `http_error` (a page answered with HTTP 400 or higher) or `context_truncated` (the content was too long for the model, which saw a shortened copy), plus `itemsCollected`). `isTruncated` is `true` when one of them stopped before the source was exhausted for a reason other than your own limit:
 
 ```javascript
 const result = await robot.run();
@@ -147,6 +183,21 @@ if (result.isTruncated) {
 
 Results from servers that do not report notices have `isTruncated: false` and `notices: []`.
 
+
+## Cloud-only features
+
+Everything else in this README works on both Maxun Cloud and self-hosted Maxun (`rawHtml`, page options, crawl `allowExternalLinks`/`ignoreQueryParameters`/`concurrency` and robots.txt handling need a self-hosted server recent enough to include them; older servers ignore them). These throw `CloudOnlyError` on a self-hosted server:
+
+| Feature | SDK |
+|---|---|
+| Search country and language filters | `maxun.search(name, query, { country, lang })` |
+| Search concurrency | `maxun.search(name, query, { mode: 'scrape', concurrency })` |
+| Search monitoring | `maxun.search(name, query, { monitor: true })`, `robot.setMonitoring()` on a search robot |
+| Documents from a URL | `maxun.documents.extract/parse(name, 'https://...')`, `robot.run({ documentUrl })` |
+| Replacing a robot's document | `robot.replaceDocument(file)` |
+| Custom JSON Schema | `schema` in `maxun.extract(...)` and `maxun.documents.extract(...)` |
+
+Some results are only filled in by Maxun Cloud and stay empty on self-hosted servers: `notices`/`isTruncated`, run error codes, `result.metadata` and `page.metadata`, and `result.crawlChanges` (per-page changes of monitored crawl and search robots; crawl `changedPages` is computed by the SDK when the server does not compare crawls). Maxun Cloud does not apply `smartQueries` passed to `robot.run()` (the SDK warns); set them on the robot instead.
 
 ## TypeScript
 
@@ -170,7 +221,18 @@ Every API error is a `MaxunError` with `statusCode` and `details`. More specific
 | `NotFoundError` | The robot or run does not exist |
 | `ConflictError` | A robot with that name already exists with different settings |
 | `ValidationError` | Maxun rejected the input |
-| `RunFailedError` | A run failed or was aborted |
+| `RunFailedError` | A run failed or was aborted; `error.code` says why |
+| `CloudOnlyError` | A Maxun Cloud only feature was used against a self-hosted server (nothing was sent) |
+
+A failed run has an error code: `blocked`, `captcha`, `timeout`, `dns`, `navigation`, `http_error`, `credits`, `aborted` or `internal`. `robot.run()` raises `RunFailedError` with `code` (and `run`, `{ runId, status, error: { code, message } }`); stored runs have `run.errorCode` and `run.runError`, and `run.result.errorCode`.
+
+```javascript
+try {
+  await robot.run();
+} catch (error) {
+  if (error instanceof RunFailedError && error.code === 'timeout') await robot.run(); // try again
+}
+```
 
 ```javascript
 import { ConflictError, MaxunError } from 'maxun-sdk';
