@@ -127,13 +127,16 @@ export class Robot {
   private async addMissingOutputs(result: RunResultData, formats: string[]): Promise<void> {
     const wantsLinks = formats.includes('links');
     const isDocument = this.type === 'doc-extract';
-    const wantsMetadata = this.type === 'scrape' && result.data.metadata === undefined;
+    // Only Maxun Cloud stores a scrape's page metadata, so only it is asked.
+    const wantsMetadata = this.type === 'scrape' && this.client.isCloud && result.data.metadata === undefined;
     if (!(wantsLinks || isDocument || wantsMetadata) || !result.runId) return;
     let run: RunData;
     try {
       run = await this.client.getRun(this.id, result.runId);
     } catch (error) {
-      warn(`The run succeeded but its links/document data could not be loaded: ${(error as Error).message}`);
+      if (wantsLinks || isDocument) {
+        warn(`The run succeeded but its links/document data could not be loaded: ${(error as Error).message}`);
+      }
       return;
     }
     const output: Record<string, any> = run.serializableOutput || {};
