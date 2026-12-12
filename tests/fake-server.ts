@@ -135,3 +135,13 @@ export async function captureWarnings(fn: () => Promise<unknown> | unknown): Pro
   }
   return warnings;
 }
+
+/**
+ * The fake server listens on localhost, which the SDK treats as self-hosted.
+ * Tests of Maxun Cloud behaviour mark the client as Cloud, as a maxun.dev
+ * base URL would.
+ */
+export function asCloud<T extends { client: { isCloud: boolean } }>(maxun: T): T {
+  (maxun.client as { isCloud: boolean }).isCloud = true;
+  return maxun;
+}

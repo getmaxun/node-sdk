@@ -14,16 +14,20 @@ import {
   RunData,
   RunResultData,
   MaxunError,
+  ScrapePageOptions,
 } from '../types';
 import { inspect } from 'util';
 import { Client } from '../client/maxun-client';
-import { parseTime, warn } from '../utils';
+import { parseTime, requireCloud, warn } from '../utils';
+import { checkPageOptions } from '../page-options';
 import { RunResult } from './run-result';
 import { Run } from './run';
-import { compareCrawl, crawlDiff, crawlPages, previousSuccessfulRun } from './monitoring';
+import { changedPagesFrom, compareCrawl, crawlDiff, crawlPages, previousSuccessfulRun } from './monitoring';
 
-/** Robot types that support change monitoring. */
-export const MONITORABLE_TYPES: RobotType[] = ['scrape', 'crawl', 'extract'];
+/** Robot types that support change monitoring (`search`: Maxun Cloud only). */
+export const MONITORABLE_TYPES: RobotType[] = ['scrape', 'crawl', 'extract', 'search'];
+/** Robot types whose monitoring only Maxun Cloud supports. */
+export const CLOUD_ONLY_MONITORING_TYPES: RobotType[] = ['search'];
 
 export class Robot {
   protected client!: Client;
@@ -85,10 +89,22 @@ export class Robot {
   // ---------- running ----------
 
   /**
+   * Replace this document robot's stored document (doc-extract / doc-parse only).
+   * `file` is a local path, a Buffer (pass `fileName`) or a public http(s) URL.
+   */
+  async replaceDocument(file: string | Buffer, options: { fileName?: string } = {}): Promise<{ documentFileName?: string; message?: string }> {
+    if (this.type && this.type !== 'doc-extract' && this.type !== 'doc-parse') {
+      throw new Error(`replaceDocument() only works on document robots, not "${this.type}" robots.`);
+    }
+    return this.client.replaceDocument(this.id, file, options);
+  }
+
+  /**
    * Run the robot and wait for it to finish.
    *
    * @param options.formats Output formats for this run only.
    * @param options.smartQueries A question for the LLM about the page, this run only.
+   * @param options.documentUrl Document robots: run on this public http(s) URL instead of the stored document.
    * @param options.timeout Milliseconds to wait. By default waits until the run finishes.
    * @throws RunFailedError if the run fails or is aborted.
    */
@@ -96,22 +112,31 @@ export class Robot {
     const raw = await this.client.executeRaw(this.id, options);
     const result: RunResultData = { ...raw, data: { ...(raw.data || {}) } };
     await this.addMissingOutputs(result, (options?.formats as Format[]) || this.formats);
-    if (this.type === 'crawl' && this.isMonitoring) {
+    if (Array.isArray(result.crawlChanges) && result.crawlChanges.length > 0) {
+      result.changedPages = changedPagesFrom(result.crawlChanges);
+    } else if (this.type === 'crawl' && this.isMonitoring) {
       await this.compareCrawlRun(result);
     }
     return new RunResult(result, { monitored: this.isMonitoring });
   }
 
-  /** The run endpoint leaves out links and document-extract data, so read them from the stored run. */
+  /**
+   * The run endpoint leaves out links, document-extract data and a scrape's
+   * page metadata, so read them from the stored run.
+   */
   private async addMissingOutputs(result: RunResultData, formats: string[]): Promise<void> {
     const wantsLinks = formats.includes('links');
     const isDocument = this.type === 'doc-extract';
-    if (!(wantsLinks || isDocument) || !result.runId) return;
+    // Only Maxun Cloud stores a scrape's page metadata, so only it is asked.
+    const wantsMetadata = this.type === 'scrape' && this.client.isCloud && result.data.metadata === undefined;
+    if (!(wantsLinks || isDocument || wantsMetadata) || !result.runId) return;
     let run: RunData;
     try {
       run = await this.client.getRun(this.id, result.runId);
     } catch (error) {
-      warn(`The run succeeded but its links/document data could not be loaded: ${(error as Error).message}`);
+      if (wantsLinks || isDocument) {
+        warn(`The run succeeded but its links/document data could not be loaded: ${(error as Error).message}`);
+      }
       return;
     }
     const output: Record<string, any> = run.serializableOutput || {};
@@ -121,6 +146,10 @@ export class Robot {
     }
     if (isDocument) {
       result.data.documentData = output.scrapeDoc?.data;
+    }
+    if (wantsMetadata) {
+      const metadata = output.scrape?.metadata ?? output.metadata;
+      if (metadata && typeof metadata === 'object') result.data.metadata = metadata;
     }
   }
 
@@ -197,13 +226,17 @@ export class Robot {
   // ---------- monitoring ----------
 
   /**
-   * Turn change monitoring on or off (scrape, crawl and extract robots). When
+   * Turn change monitoring on or off (scrape, crawl and extract robots; search
+   * robots on Maxun Cloud only). When
    * on, every run is compared with the previous successful run; see
    * `result.hasChanges` and `getRunDiff()`.
    */
   async setMonitoring(enabled: boolean = true): Promise<void> {
     if (enabled && !MONITORABLE_TYPES.includes(this.type as RobotType)) {
-      throw new Error(`Change monitoring works for scrape, crawl and extract robots, not ${this.type} robots.`);
+      throw new Error(`Change monitoring works for scrape, crawl, extract and search robots, not ${this.type} robots.`);
+    }
+    if (enabled && CLOUD_ONLY_MONITORING_TYPES.includes(this.type as RobotType)) {
+      requireCloud(this.client, 'Search monitoring');
     }
     await this.update({ meta: { compareRuns: Boolean(enabled) } as any });
   }
@@ -292,9 +325,30 @@ export class Robot {
 
   /**
    * Send a raw update (`{ meta: {...} }`, `{ workflow: [...] }`...)
+   *
+   * Scrape robots also take `pageOptions` (sent as `meta.scrapeOptions`);
+   * `pageOptions: null` or `{}` clears them:
+   *
+   *     await robot.update({ pageOptions: { waitFor: 2000, mobile: true } });
    */
-  async update(updates: { meta?: Partial<RobotData['recording_meta']>; workflow?: any[]; [key: string]: any }): Promise<void> {
-    this.robotData = await this.client.updateRobot(this.id, updates as any);
+  async update(updates: {
+    meta?: Partial<RobotData['recording_meta']>;
+    workflow?: any[];
+    pageOptions?: ScrapePageOptions | null;
+    [key: string]: any;
+  }): Promise<void> {
+    let payload: Record<string, any> = updates;
+    if ('pageOptions' in updates) {
+      const { pageOptions, ...rest } = updates;
+      if (this.type !== 'scrape') {
+        throw new TypeError(`pageOptions can only be updated on scrape robots; this robot is a ${this.type} robot.`);
+      }
+      const scrapeOptions = checkPageOptions(pageOptions, 'pageOptions', { allowMobile: true });
+      payload = { ...rest, meta: { ...(rest.meta || {}), scrapeOptions: scrapeOptions || null } };
+    } else if (updates.meta && updates.meta.scrapeOptions) {
+      checkPageOptions(updates.meta.scrapeOptions, 'meta.scrapeOptions', { allowMobile: true });
+    }
+    this.robotData = await this.client.updateRobot(this.id, payload as any);
   }
 
   /** Rename the robot. */

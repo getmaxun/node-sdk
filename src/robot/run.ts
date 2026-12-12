@@ -3,7 +3,7 @@
  */
 
 import { inspect } from 'util';
-import { RunData, RunStatus } from '../types';
+import { RunData, RunError, RunErrorCode, RunStatus } from '../types';
 import { toIso } from '../utils';
 import { RunResult } from './run-result';
 
@@ -37,11 +37,19 @@ export function resultFromRun(raw: RunData, monitored?: boolean): RunResult {
   const content = (format: string) => firstContent(output[format]) || firstContent(scrape[format]);
   const links: any[] = output.links || scrape.links || [];
 
+  const runError = errorOf(raw);
+  const notices = Array.isArray(raw.notices) ? raw.notices : Array.isArray(output._notices) ? output._notices : [];
+
   return new RunResult({
     runId: raw.runId,
     status: raw.status,
+    notices,
+    isTruncated: typeof raw.isTruncated === 'boolean'
+      ? raw.isTruncated
+      : notices.some((notice: any) => notice && notice.truncated === true),
     hasChanges: Boolean(raw.hasChanges),
     changedFormats: output._comparison?.changedFormats || [],
+    ...(Array.isArray(output._comparison?.crawlChanges) ? { crawlChanges: output._comparison.crawlChanges } : {}),
     data: {
       textData: output.scrapeSchema || {},
       listData,
@@ -50,13 +58,31 @@ export function resultFromRun(raw: RunData, monitored?: boolean): RunResult {
       text: content('text'),
       markdown: content('markdown'),
       html: content('html'),
+      rawHtml: content('rawHtml'),
       summary: content('summary'),
       promptResult: firstContent(output.promptResult) ?? null,
       links: links.map((link) => (link && typeof link === 'object' && 'url' in link ? link.url : link)),
       documentData: output.scrapeDoc?.data,
+      ...(scrape.metadata || output.metadata ? { metadata: scrape.metadata || output.metadata } : {}),
     },
+    ...(runError ? { error: runError } : {}),
     screenshots: Object.values(raw.binaryOutput || {}),
   }, { monitored });
+}
+
+/**
+ * The run's error as `{ code, message }`: the SDK routes send it as `error`,
+ * the v1 API as `error` (message) plus `errorCode`, and the stored run keeps
+ * it in `serializableOutput._error`.
+ */
+export function errorOf(raw: RunData): RunError | null {
+  if (!raw) return null;
+  const error: any = raw.error;
+  if (error && typeof error === 'object' && error.code) return { code: error.code, message: String(error.message || '') };
+  const stored: any = raw.serializableOutput?._error;
+  if (stored && typeof stored === 'object' && stored.code) return { code: stored.code, message: String(stored.message || '') };
+  if (raw.errorCode) return { code: raw.errorCode, message: typeof error === 'string' ? error : '' };
+  return null;
 }
 
 /** The fields a run shows when printed or serialised. */
@@ -130,8 +156,21 @@ export class Run implements RunSummary {
     return this.raw.binaryOutput;
   }
 
+  /** Failed or cancelled runs: the error message. See `runError` / `errorCode` for the code. */
   get error(): string | undefined {
-    return this.raw.error;
+    const error: any = this.raw.error;
+    if (error && typeof error === 'object') return error.message || undefined;
+    return error || undefined;
+  }
+
+  /** Failed or cancelled runs: `{ code, message }`; `null` for runs that did not fail. */
+  get runError(): RunError | null {
+    return errorOf(this.raw);
+  }
+
+  /** Failed or cancelled runs: `blocked`, `captcha`, `timeout`, `dns`, `navigation`, `http_error`, `credits`, `aborted` or `internal`. */
+  get errorCode(): RunErrorCode | null {
+    return errorOf(this.raw)?.code ?? null;
   }
 
   /** The raw run record returned by the server. */

@@ -3,7 +3,8 @@
  */
 
 import { inspect } from 'util';
-import { ChangedPages, RunResultData, RunStatus } from '../types';
+import { changedPagesFrom } from './monitoring';
+import { ChangedPages, CrawlPageChange, ExtractionNotice, PageMetadata, RunError, RunErrorCode, RunResultData, RunStatus } from '../types';
 
 type DataKey = keyof RunResultData['data'];
 
@@ -12,6 +13,7 @@ const RESULT_FIELDS: Array<[string, DataKey]> = [
   ['text', 'text'],
   ['markdown', 'markdown'],
   ['html', 'html'],
+  ['rawHtml', 'rawHtml'],
   ['summary', 'summary'],
   ['links', 'links'],
   ['textData', 'textData'],
@@ -55,6 +57,15 @@ export interface RunResultOptions {
  * `searchData`, `smartQueryResult`, `documentData`, `screenshots`,
  * `hasChanges`, `changedFormats`, `changedPages`. Code written for 0.0.x, like
  * `result.data.listData`, still works.
+ *
+ * `isTruncated` is true when a list, crawl or search stopped before the source
+ * was exhausted for a reason other than your own limit; `notices` says why
+ * each one stopped. Both are shown only when the server reported notices, and
+ * are always safe to read (`false` and `[]` otherwise). `rawHtml` holds the
+ * uncleaned page HTML for scrape robots with the 'rawHtml' format.
+ * `metadata` holds the page's status code, final URL, title, description and
+ * language (scrape robots), and `error` / `errorCode` say why a stored run
+ * failed.
  */
 export class RunResult {
   runId!: string;
@@ -82,6 +93,12 @@ export class RunResult {
       show('changedFormats', [...(copy.changedFormats || [])]);
       if (copy.changedPages) show('changedPages', copy.changedPages);
     }
+    if (hasValue(copy.data.metadata)) show('metadata', this.metadata);
+    if (copy.error) show('error', copy.error);
+    if (Array.isArray(copy.notices) && copy.notices.length) {
+      show('isTruncated', this.isTruncated);
+      show('notices', [...copy.notices]);
+    }
   }
 
   /** The server's raw output, as 0.0.x returned it. */
@@ -95,6 +112,11 @@ export class RunResult {
 
   get html(): string | undefined {
     return this.raw.data.html;
+  }
+
+  /** Scrape robots with the 'rawHtml' format: the page HTML without any cleaning. */
+  get rawHtml(): string | undefined {
+    return this.raw.data.rawHtml;
   }
 
   get text(): string | undefined {
@@ -145,8 +167,47 @@ export class RunResult {
     return this.raw.changedFormats || [];
   }
 
+  /** Crawl and search robots: URLs added, removed or changed since the previous run. */
   get changedPages(): ChangedPages {
-    return this.raw.changedPages || { added: [], removed: [], changed: [] };
+    if (this.raw.changedPages) return this.raw.changedPages;
+    if (Array.isArray(this.raw.crawlChanges) && this.raw.crawlChanges.length) return changedPagesFrom(this.raw.crawlChanges);
+    return { added: [], removed: [], changed: [] };
+  }
+
+  /** Maxun Cloud, monitored crawl and search robots: each changed page with what changed (`changedFields`). */
+  get crawlChanges(): CrawlPageChange[] {
+    return Array.isArray(this.raw.crawlChanges) ? this.raw.crawlChanges : [];
+  }
+
+  /** True when an extraction stopped before the source was exhausted (see `notices`). */
+  get isTruncated(): boolean {
+    if (typeof this.raw.isTruncated === 'boolean') return this.raw.isTruncated;
+    return this.notices.some((notice) => notice && notice.truncated === true);
+  }
+
+  /** Why each list, crawl or search extraction stopped. Empty when the server reported none. */
+  get notices(): ExtractionNotice[] {
+    return Array.isArray(this.raw.notices) ? this.raw.notices : [];
+  }
+
+  /**
+   * Scrape robots: what the browser saw when it loaded the page (final HTTP
+   * status, URL after redirects, title, description, language). Crawl and
+   * search pages carry the same object as `page.metadata`.
+   */
+  get metadata(): PageMetadata | undefined {
+    const value = this.raw.data.metadata;
+    return Array.isArray(value) ? value[0] : value || undefined;
+  }
+
+  /** Failed or cancelled runs: `{ code, message }`; `null` otherwise. */
+  get error(): RunError | null {
+    return this.raw.error || null;
+  }
+
+  /** Failed or cancelled runs: `blocked`, `captcha`, `timeout`, `dns`, `navigation`, `http_error`, `credits`, `aborted` or `internal`. */
+  get errorCode(): RunErrorCode | null {
+    return this.raw.error?.code ?? null;
   }
 
   /** The fields shown when printed: run id, status and the outputs the run produced. */
