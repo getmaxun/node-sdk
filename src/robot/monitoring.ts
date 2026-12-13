@@ -9,7 +9,7 @@
  */
 
 import { diffLines } from 'diff';
-import { ChangedPages, RunData as Run, RunDiffResult } from '../types';
+import { ChangedPages, CrawlPageChange, RunData as Run, RunDiffResult } from '../types';
 
 const COMPARABLE_FORMATS = ['text', 'markdown', 'html'] as const;
 
@@ -116,4 +116,15 @@ export function previousSuccessfulRun(runs: Run[], runId: string): Run | null {
   const index = runs.findIndex((r) => r.runId === runId);
   const older = index === -1 ? runs : runs.slice(index + 1);
   return older.find((r) => r.status === 'success' && r.runId !== runId) || null;
+}
+
+/** Turn Maxun Cloud's per-page changes into `{ added, removed, changed }` URL lists. */
+export function changedPagesFrom(changes: CrawlPageChange[]): ChangedPages {
+  const pages: ChangedPages = { added: [], removed: [], changed: [] };
+  for (const change of changes) {
+    if (!change || typeof change.url !== 'string') continue;
+    const list = change.status === 'added' ? pages.added : change.status === 'removed' ? pages.removed : pages.changed;
+    if (!list.includes(change.url)) list.push(change.url);
+  }
+  return pages;
 }

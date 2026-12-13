@@ -4,7 +4,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { Config, DEFAULT_BASE_URL } from './types';
+import { CloudOnlyError, CLOUD_HOST_SUFFIX, Config, DEFAULT_BASE_URL } from './types';
 
 const DOCUMENT_MIME_TYPES: Record<string, string> = {
   '.pdf': 'application/pdf',
@@ -26,6 +26,22 @@ export interface ResolvedConfig {
   baseUrl: string;
   teamId?: string;
   timeout: number;
+  cloud: boolean;
+}
+
+/** True when `baseUrl` is on Maxun Cloud's domain (`maxun.dev` or a subdomain). */
+export function isCloudUrl(baseUrl: string): boolean {
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    return host === CLOUD_HOST_SUFFIX || host.endsWith(`.${CLOUD_HOST_SUFFIX}`);
+  } catch {
+    return false;
+  }
+}
+
+/** Throw `CloudOnlyError` for `feature` unless the client points at Maxun Cloud. */
+export function requireCloud(client: { isCloud: boolean }, feature: string): void {
+  if (!client.isCloud) throw new CloudOnlyError(feature);
 }
 
 /** Fill in a Config from MAXUN_* environment variables. */
@@ -35,11 +51,13 @@ export function resolveConfig(config: Config = {}): ResolvedConfig {
   if (!apiKey) {
     throw new Error('No API key. Pass { apiKey } or set the MAXUN_API_KEY environment variable.');
   }
+  const baseUrl = config.baseUrl || env.MAXUN_BASE_URL || DEFAULT_BASE_URL;
   return {
     apiKey,
-    baseUrl: config.baseUrl || env.MAXUN_BASE_URL || DEFAULT_BASE_URL,
+    baseUrl,
     teamId: config.teamId || env.MAXUN_TEAM_ID || undefined,
     timeout: config.timeout ?? 30000,
+    cloud: isCloudUrl(baseUrl),
   };
 }
 
@@ -54,6 +72,11 @@ export interface LoadedDocument {
 }
 
 /** Read a file path or Buffer and work out its name and content type. */
+/** True when `file` is a public http(s) URL rather than a local path. */
+export function isDocumentUrl(file: unknown): file is string {
+  return typeof file === 'string' && /^https?:\/\//i.test(file.trim());
+}
+
 export function loadDocument(file: string | Buffer | Uint8Array, fileName?: string): LoadedDocument {
   let name: string;
   let data: Buffer;

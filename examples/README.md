@@ -24,6 +24,7 @@ On self-hosted Maxun, the LLM features (prompt extraction, document extraction, 
 | File | Shows |
 |---|---|
 | [`simple-scrape.ts`](./simple-scrape.ts) | One page as Markdown, text and a screenshot |
+| [`page-options.ts`](./page-options.ts) | Page options (waits, selectors, headers, cookies, mobile), raw HTML, search country/lang and truncation notices |
 | [`smart-queries.ts`](./smart-queries.ts) | Asking an LLM a question about a page on each run |
 | [`basic-extraction.ts`](./basic-extraction.ts) | Capturing fields with CSS selectors |
 | [`list-pagination.ts`](./list-pagination.ts) | Lists across pages |
