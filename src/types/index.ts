@@ -786,21 +786,50 @@ export interface BatchScrapeStartResult {
   invalidURLs: string[];
 }
 
-/** `metadata` of a batch scrape document. Also carries the page's own metadata (title, description, language, ...). */
+/**
+ * `metadata` of a batch scrape document. Besides the
+ * fields below it carries every `<meta>` tag of the page keyed by its name or
+ * property exactly as on the page (`og:title`, `twitter:card`, `viewport`,
+ * `generator`, `agent:*`, ...).
+ */
 export interface BatchScrapeDocumentMetadata {
+  /** Final URL, after redirects. */
   url: string;
+  /** The URL as submitted. */
   sourceURL: string;
+  /** Same as `url` (kept for compatibility). */
+  finalUrl?: string;
+  /** Unique id of this page's scrape. */
+  scrapeId?: string;
   statusCode: number | null;
+  /** Content-Type header of the page's main response, when known. */
+  contentType?: string | null;
+  /** Browser that produced the content: `basic`, or `stealth` (stealth mode or the stealth fallback). */
+  proxyUsed?: 'basic' | 'stealth';
+  /** Always `miss`: pages are fetched live (there is no cache, so no `cachedAt`). */
+  cacheState?: 'miss';
+  /** Credits charged for this page (0 for pages that were not billed). */
+  creditsUsed?: number;
   /** True when a bot wall was detected (the page is not billed). */
   blocked?: boolean;
   /** Position of the URL in the submitted list. */
   index: number;
   scrapedAt: string | null;
   wordCount?: number;
-  finalUrl?: string;
   title?: string | null;
   description?: string | null;
   language?: string | null;
+  favicon?: string;
+  ogTitle?: string;
+  ogDescription?: string;
+  ogUrl?: string;
+  ogImage?: string;
+  ogSiteName?: string;
+  ogLocale?: string;
+  ogLocaleAlternate?: string;
+  ogAudio?: string;
+  ogVideo?: string;
+  ogDeterminer?: string;
   [key: string]: any;
 }
 
@@ -831,6 +860,8 @@ export interface BatchScrapeStatusPage {
   expiresAt: string | null;
   createdAt: string | null;
   completedAt?: string | null;
+  /** Seconds from createdAt to completedAt; present once the job has ended. */
+  duration?: number;
   /** URL of the next page; present while there are more documents or the job is still running. */
   next?: string;
   data: BatchScrapeDocument[];
