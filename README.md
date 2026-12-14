@@ -150,6 +150,54 @@ console.log(result.searchData);
 
 `country`, `lang`, `concurrency` and `monitor: true` (compare every run with the previous one; read `result.changedPages`) are Maxun Cloud only. `country` and `lang` must be 2-letter codes and are sent lowercase. `formats` and `pageOptions` only apply in `mode: 'scrape'`; the SDK warns when you pass them to a discover search. `concurrency` also applies only in scrape mode and, as for crawls, is lowered to your plan's limit. Each scraped result carries `metadata` like crawl pages.
 
+## Batch scrape
+
+Maxun Cloud only. Scrape up to 1000 URLs in one job and wait for every page:
+
+```javascript
+const job = await maxun.batchScrape(
+  ['https://example.com/a', 'https://example.com/b'],
+  {
+    formats: ['markdown', 'links'],      // also html, rawHtml, text, summary, screenshot-visible, screenshot-fullpage
+    scrapeOptions: { onlyMainContent: true, mobile: false, waitFor: 500 },
+    concurrency: 5,                      // 1-10 (alias maxConcurrency), lowered to your plan's limit
+    respectRobots: true,                 // skip URLs robots.txt disallows (default false)
+    ignoreInvalidURLs: true,             // drop bad URLs and report them in invalidURLs (default true)
+    name: 'Product pages',
+    webhook: { url: 'https://example.com/hooks/maxun', events: ['page', 'completed'], secret: process.env.HOOK_SECRET },
+  },
+  { pollInterval: 2000, timeout: 10 * 60 * 1000 } // optional; by default waits until the job ends
+);
+console.log(job.status, job.completed, '/', job.total, 'credits:', job.creditsUsed);
+for (const doc of job.data) console.log(doc.metadata.url, doc.metadata.statusCode, doc.markdown?.length);
+```
+
+Or start a job and check on it yourself:
+
+```javascript
+const { id, invalidURLs } = await maxun.startBatchScrape(urls, { formats: ['markdown'] });
+const page = await maxun.getBatchScrapeStatus(id, { skip: 0, limit: 100 }); // one page; page.next is the next one
+const all = await maxun.getAllBatchScrapeData(id);                         // follows next for you
+const { errors, robotsBlocked } = await maxun.getBatchScrapeErrors(id);    // URLs that failed or robots.txt refused
+await maxun.cancelBatchScrape(id);                                          // ConflictError if it already ended
+```
+
+`status` is `scraping`, `completed`, `failed` or `cancelled`. Each document has the requested formats (`markdown`, `html`, `rawHtml`, `text`, `links`, `summary`, `screenshot`, `screenshotFullPage`) and `metadata` (`url`, `sourceURL`, `statusCode`, `index`, `scrapedAt`, `title`, ...). A page is billed 1 credit only when it loaded; errors, skipped and robots.txt URLs, HTTP errors and bot walls are free. The SDK checks the request before sending it (at most 1000 unique URLs, `concurrency` 1-10, webhook `events` a subset of `started`, `page`, `completed`, `failed`, `secret` 16-256 characters). A batch scrape robot's `robot.run()` result has the same documents in `result.batchScrapeData` (`{ data, errors, robotsBlocked }`).
+
+Webhook deliveries (`batch_scrape.started`, `.page`, `.completed`, `.failed`) are signed with `X-Maxun-Signature: sha256=<hex>`, an HMAC-SHA256 of the raw body keyed by `webhook.secret` (or your API key when no secret is set). Check it against the raw body, before parsing:
+
+```javascript
+import express from 'express';
+import { verifyWebhookSignature } from 'maxun-sdk';
+
+app.post('/hooks/maxun', express.raw({ type: 'application/json' }), (req, res) => {
+  if (!verifyWebhookSignature(req.body, req.get('X-Maxun-Signature'), process.env.HOOK_SECRET)) return res.sendStatus(401);
+  const event = JSON.parse(req.body.toString());
+  console.log(event.type, event.id);
+  res.sendStatus(200);
+});
+```
+
 ## Page metadata
 
 Scrape results have `result.metadata`, and every crawl page and scraped search result has `page.metadata`, with what the browser saw: `{ statusCode, finalUrl, title, description, language }` (`statusCode`, `title`, `description` and `language` may be `null`). A page that answers with HTTP 400 or higher keeps whatever content it returned and adds a notice with `stopReason: 'http_error'`.
@@ -196,6 +244,7 @@ Everything else in this README works on both Maxun Cloud and self-hosted Maxun (
 | Documents from a URL | `maxun.documents.extract/parse(name, 'https://...')`, `robot.run({ documentUrl })` |
 | Replacing a robot's document | `robot.replaceDocument(file)` |
 | Custom JSON Schema | `schema` in `maxun.extract(...)` and `maxun.documents.extract(...)` |
+| Batch scrape | `maxun.batchScrape()`, `startBatchScrape()`, `getBatchScrapeStatus()`, `getAllBatchScrapeData()`, `getBatchScrapeErrors()`, `cancelBatchScrape()`, `waitForBatchScrape()` |
 
 Some results are only filled in by Maxun Cloud and stay empty on self-hosted servers: `notices`/`isTruncated`, run error codes, `result.metadata` and `page.metadata`, and `result.crawlChanges` (per-page changes of monitored crawl and search robots; crawl `changedPages` is computed by the SDK when the server does not compare crawls). Maxun Cloud does not apply `smartQueries` passed to `robot.run()` (the SDK warns); set them on the robot instead.
 
@@ -219,7 +268,7 @@ Every API error is a `MaxunError` with `statusCode` and `details`. More specific
 |---|---|
 | `AuthenticationError` | The API key is missing or invalid |
 | `NotFoundError` | The robot or run does not exist |
-| `ConflictError` | A robot with that name already exists with different settings |
+| `ConflictError` | A robot with that name already exists with different settings, or a batch scrape job to cancel already ended |
 | `ValidationError` | Maxun rejected the input |
 | `RunFailedError` | A run failed or was aborted; `error.code` says why |
 | `CloudOnlyError` | A Maxun Cloud only feature was used against a self-hosted server (nothing was sent) |

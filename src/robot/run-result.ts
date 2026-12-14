@@ -4,7 +4,7 @@
 
 import { inspect } from 'util';
 import { changedPagesFrom } from './monitoring';
-import { ChangedPages, CrawlPageChange, ExtractionNotice, PageMetadata, RunError, RunErrorCode, RunResultData, RunStatus } from '../types';
+import { BatchScrapeData, ChangedPages, CrawlPageChange, ExtractionNotice, PageMetadata, RunError, RunErrorCode, RunResultData, RunStatus } from '../types';
 
 type DataKey = keyof RunResultData['data'];
 
@@ -22,6 +22,7 @@ const RESULT_FIELDS: Array<[string, DataKey]> = [
   ['searchData', 'searchData'],
   ['smartQueryResult', 'promptResult'],
   ['documentData', 'documentData'],
+  ['batchScrapeData', 'batchScrapeData'],
 ];
 
 function hasValue(value: unknown): boolean {
@@ -54,7 +55,7 @@ export interface RunResultOptions {
  * Every output can also be read as a property, and is always safe to read (an
  * output the run didn't produce is `undefined` or empty): `markdown`, `html`,
  * `text`, `summary`, `links`, `textData`, `listData`, `crawlData`,
- * `searchData`, `smartQueryResult`, `documentData`, `screenshots`,
+ * `searchData`, `smartQueryResult`, `documentData`, `batchScrapeData`, `screenshots`,
  * `hasChanges`, `changedFormats`, `changedPages`. Code written for 0.0.x, like
  * `result.data.listData`, still works.
  *
@@ -153,6 +154,21 @@ export class RunResult {
 
   get documentData(): any {
     return this.raw.data.documentData;
+  }
+
+  /**
+   * Batch scrape robots (Maxun Cloud): `{ data, errors, robotsBlocked }`, the
+   * same documents and errors the batch scrape status and errors calls return.
+   * `null` for every other robot.
+   */
+  get batchScrapeData(): BatchScrapeData | null {
+    const value = this.raw.data.batchScrapeData;
+    if (!value || typeof value !== 'object') return null;
+    return {
+      data: Array.isArray(value.data) ? value.data : [],
+      errors: Array.isArray(value.errors) ? value.errors : [],
+      robotsBlocked: Array.isArray(value.robotsBlocked) ? value.robotsBlocked : [],
+    };
   }
 
   get screenshots(): Array<string | { data: string; mimeType: string }> {

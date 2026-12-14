@@ -6,7 +6,8 @@
 // Core Types
 // ======================
 
-export type RobotType = 'extract' | 'scrape' | 'crawl' | 'search' | 'doc-extract' | 'doc-parse';
+/** `batch-scrape` robots are made by `maxun.startBatchScrape()` (hidden) or the dashboard. */
+export type RobotType = 'extract' | 'scrape' | 'crawl' | 'search' | 'doc-extract' | 'doc-parse' | 'batch-scrape';
 export type RobotMode = 'normal' | 'bulk';
 export type Format = 'markdown' | 'html' | 'rawHtml' | 'text' | 'links' | 'summary' | 'screenshot-visible' | 'screenshot-fullpage';
 export type DocumentFormat = 'markdown' | 'html' | 'links' | 'summary';
@@ -385,6 +386,8 @@ export interface RunResultData {
     binaryOutput?: Record<string, string>;
     /** Scrape robots: what the browser saw when it loaded the page. */
     metadata?: PageMetadata | PageMetadata[];
+    /** Batch scrape robots (Maxun Cloud): every page's document, the URLs that failed and those robots.txt refused. */
+    batchScrapeData?: BatchScrapeData | null;
   };
   screenshots?: Array<string | { data: string; mimeType: string }>;
   status: RunStatus;
@@ -689,4 +692,201 @@ export interface SearchOptions extends LlmOptions {
   formats?: Format[];
   /** Maxun Cloud only: compare every run with the previous one (sent as `compareRuns`). */
   monitor?: boolean;
+}
+
+// ======================
+// Batch scrape (Maxun Cloud only)
+// ======================
+
+/** The state of a batch scrape job. `scraping` until it ends. */
+export type BatchScrapeStatus = 'scraping' | 'completed' | 'failed' | 'cancelled';
+/** Batch scrape webhook events (sent as `batch_scrape.<event>`). All four when `events` is left out. */
+export type BatchScrapeWebhookEvent = 'started' | 'page' | 'completed' | 'failed';
+
+export const BATCH_SCRAPE_WEBHOOK_EVENTS: BatchScrapeWebhookEvent[] = ['started', 'page', 'completed', 'failed'];
+export const BATCH_SCRAPE_STATUSES: BatchScrapeStatus[] = ['scraping', 'completed', 'failed', 'cancelled'];
+
+/** Server-side limits for batch scrape requests (checked by the SDK before sending). */
+export const BATCH_SCRAPE_LIMITS = {
+  maxUrls: 1000,
+  minConcurrency: 1,
+  maxConcurrency: 10,
+  nameMaxLength: 200,
+  webhookUrlMaxLength: 2048,
+  webhookMetadataMaxLength: 10000,
+  webhookSecretMinLength: 16,
+  webhookSecretMaxLength: 256,
+  webhookHeadersMax: 50,
+  pageSizeMax: 1000,
+};
+
+/**
+ * Where Maxun POSTs batch scrape events: `{ success, type: 'batch_scrape.<event>', id, webhookId, data, error, metadata }`.
+ * Deliveries are signed with `X-Maxun-Signature: sha256=<hex>`, an HMAC-SHA256 of
+ * the raw body keyed by `secret` (or by your API key when no secret is set);
+ * check it with `verifyWebhookSignature()`.
+ */
+export interface BatchScrapeWebhook {
+  url: string;
+  /** Extra headers sent with every delivery (not X-Maxun-*, Content-Type, Content-Length, Host, ...). */
+  headers?: Record<string, string>;
+  /** Echoed back in every delivery as `metadata` (at most 10KB as JSON). */
+  metadata?: Record<string, any>;
+  /** Which events to send. Defaults to all of started, page, completed and failed. */
+  events?: BatchScrapeWebhookEvent[];
+  /** 16-256 characters. Signs deliveries instead of your API key. */
+  secret?: string;
+}
+
+/** Options for `maxun.startBatchScrape(urls, options)` and `maxun.batchScrape(urls, options)`. */
+export interface BatchScrapeOptions {
+  /** What to capture from each page. Defaults to ['markdown']. */
+  formats?: Format[];
+  /** How every page is loaded and cleaned (waits, selectors, headers, cookies, mobile, ad blocking). */
+  scrapeOptions?: ScrapePageOptions;
+  /** Pages scraped in parallel, 1-10. Lowered to your plan's limit. */
+  concurrency?: number;
+  /** Alias for `concurrency`. If both are given they must match. */
+  maxConcurrency?: number;
+  /** Skip URLs that robots.txt disallows (default false). They are listed in `robotsBlocked`. */
+  respectRobots?: boolean;
+  /** Drop invalid URLs and report them in `invalidURLs` (default true). false rejects the whole batch. */
+  ignoreInvalidURLs?: boolean;
+  /** Name of the job's robot (at most 200 characters). */
+  name?: string;
+  /** A URL, or a webhook with headers, metadata, events and a signing secret. */
+  webhook?: string | BatchScrapeWebhook;
+}
+
+/** How `maxun.batchScrape()` waits for the job. */
+export interface BatchScrapeWaitOptions {
+  /** Milliseconds between status checks (default 2000). */
+  pollInterval?: number;
+  /** Give up waiting after this many milliseconds (the job keeps running). Default: wait until it ends. */
+  timeout?: number;
+}
+
+/** Paging for `getBatchScrapeStatus()`. */
+export interface BatchScrapePaging {
+  /** Documents to skip (default 0). */
+  skip?: number;
+  /** Documents per page, 1-1000 (server default 100). Pages are also capped at 10MB. */
+  limit?: number;
+}
+
+/** What `startBatchScrape()` returns. `id` is the job id (also the run id). */
+export interface BatchScrapeStartResult {
+  success: boolean;
+  id: string;
+  /** The job's status URL. */
+  url: string;
+  /** The (hidden) batch-scrape robot that runs the job. */
+  robotId: string;
+  /** URLs that were dropped as invalid (empty when none, or when ignoreInvalidURLs is false). */
+  invalidURLs: string[];
+}
+
+/** `metadata` of a batch scrape document. Also carries the page's own metadata (title, description, language, ...). */
+export interface BatchScrapeDocumentMetadata {
+  url: string;
+  sourceURL: string;
+  statusCode: number | null;
+  /** True when a bot wall was detected (the page is not billed). */
+  blocked?: boolean;
+  /** Position of the URL in the submitted list. */
+  index: number;
+  scrapedAt: string | null;
+  wordCount?: number;
+  finalUrl?: string;
+  title?: string | null;
+  description?: string | null;
+  language?: string | null;
+  [key: string]: any;
+}
+
+/** One scraped page: the requested formats plus `metadata`. */
+export interface BatchScrapeDocument {
+  markdown?: string;
+  html?: string;
+  rawHtml?: string;
+  text?: string;
+  links?: string[];
+  summary?: string;
+  /** The visible screenshot (or the full-page one when only that was requested). */
+  screenshot?: string;
+  screenshotFullPage?: string;
+  metadata: BatchScrapeDocumentMetadata;
+  [key: string]: any;
+}
+
+/** One page of a job's status, from `getBatchScrapeStatus()`. */
+export interface BatchScrapeStatusPage {
+  success: boolean;
+  status: BatchScrapeStatus;
+  /** URLs in the batch. */
+  total: number;
+  /** URLs processed so far (documents and errors). */
+  completed: number;
+  creditsUsed: number;
+  expiresAt: string | null;
+  createdAt: string | null;
+  completedAt?: string | null;
+  /** URL of the next page; present while there are more documents or the job is still running. */
+  next?: string;
+  data: BatchScrapeDocument[];
+}
+
+/** A finished job with every document: what `batchScrape()` and `getAllBatchScrapeData()` return. */
+export interface BatchScrapeJob extends Omit<BatchScrapeStatusPage, 'next'> {
+  id: string;
+  /** `batchScrape()` only: the job's robot. */
+  robotId?: string;
+  /** `batchScrape()` only: URLs dropped as invalid when the job started. */
+  invalidURLs?: string[];
+}
+
+/** A URL that could not be scraped. */
+export interface BatchScrapeError {
+  index: number;
+  url: string;
+  error: string;
+  errorCode: string | null;
+  statusCode: number | null;
+  timestamp: string | null;
+  skipped?: boolean;
+  timedOut?: boolean;
+  robotsBlocked?: boolean;
+}
+
+/** What `getBatchScrapeErrors()` returns. */
+export interface BatchScrapeErrors {
+  success: boolean;
+  errors: BatchScrapeError[];
+  /** URLs robots.txt disallowed (with respectRobots). */
+  robotsBlocked: string[];
+}
+
+/** What `cancelBatchScrape()` returns. A job that already ended raises ConflictError (409). */
+export interface BatchScrapeCancelResult {
+  success: boolean;
+  status: BatchScrapeStatus;
+}
+
+/** A batch scrape robot's run output, on `result.batchScrapeData`. */
+export interface BatchScrapeData {
+  data: BatchScrapeDocument[];
+  errors: BatchScrapeError[];
+  robotsBlocked: string[];
+}
+
+/** The body Maxun POSTs to a batch scrape webhook. */
+export interface BatchScrapeWebhookPayload {
+  success: boolean;
+  type: `batch_scrape.${BatchScrapeWebhookEvent}`;
+  id: string;
+  webhookId: string;
+  data: any;
+  error: string | null;
+  metadata: Record<string, any> | null;
+  [key: string]: any;
 }

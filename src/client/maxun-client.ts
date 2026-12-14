@@ -285,6 +285,16 @@ export class Client {
     return body;
   }
 
+  /**
+   * Send one batch scrape request (`/batch/scrape...`) and return the JSON body.
+   * Maxun Cloud only. Used by `BatchScrape`; call `maxun.startBatchScrape()` and friends instead.
+   * @internal
+   */
+  async batchScrapeRequest(config: AxiosRequestConfig): Promise<Record<string, any>> {
+    requireCloud(this, 'Batch scrape');
+    return await this.request(config);
+  }
+
   /** Account info for this API key (email, plan, credits). */
   async getStatus(): Promise<Record<string, any>> {
     return await this.request({ method: 'GET', url: '/status' });

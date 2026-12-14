@@ -3,6 +3,7 @@
  */
 
 import { inspect } from 'util';
+import { BatchScrape } from './batch-scrape';
 import { Client } from './client/maxun-client';
 import { ExtractBuilder } from './builders/extract-builder';
 import { Crawl, CrawlCallOptions } from './crawl';
@@ -12,7 +13,19 @@ import { Resource } from './resource';
 import { Robot } from './robot/robot';
 import { Scrape, ScrapeCallOptions } from './scrape';
 import { Search, SearchCallOptions } from './search';
-import { Config, NotFoundError, RobotType } from './types';
+import {
+  BatchScrapeCancelResult,
+  BatchScrapeErrors,
+  BatchScrapeJob,
+  BatchScrapeOptions,
+  BatchScrapePaging,
+  BatchScrapeStartResult,
+  BatchScrapeStatusPage,
+  BatchScrapeWaitOptions,
+  Config,
+  NotFoundError,
+  RobotType,
+} from './types';
 
 /** Every robot on your account, whatever its type. */
 export class Robots extends Resource {
@@ -92,6 +105,8 @@ export class Maxun {
   readonly extract: ExtractResource;
   readonly documents: Documents;
   readonly robots: Robots;
+  /** Batch scrape jobs (Maxun Cloud only). The same methods are on `maxun` itself. */
+  readonly batch: BatchScrape;
 
   constructor(config?: Config) {
     this.client = new Client(config);
@@ -131,6 +146,52 @@ export class Maxun {
     }) as ExtractCall);
     this.documents = new Documents(this.client);
     this.robots = new Robots(this.client);
+    this.batch = new BatchScrape(this.client);
+  }
+
+  /**
+   * Maxun Cloud only: start scraping up to 1000 URLs and return the job id at
+   * once. `options`: formats, scrapeOptions, concurrency (1-10), respectRobots,
+   * ignoreInvalidURLs, name, webhook.
+   */
+  async startBatchScrape(urls: string[], options?: BatchScrapeOptions): Promise<BatchScrapeStartResult> {
+    return await this.batch.startBatchScrape(urls, options);
+  }
+
+  /** Maxun Cloud only: a batch scrape job's status and one page of documents (follow `next` for more). */
+  async getBatchScrapeStatus(id: string, paging?: BatchScrapePaging): Promise<BatchScrapeStatusPage> {
+    return await this.batch.getBatchScrapeStatus(id, paging);
+  }
+
+  /** Maxun Cloud only: every document of a batch scrape job so far, following `next`. */
+  async getAllBatchScrapeData(id: string, options?: { limit?: number }): Promise<BatchScrapeJob> {
+    return await this.batch.getAllBatchScrapeData(id, options);
+  }
+
+  /** Maxun Cloud only: the URLs of a batch scrape job that failed or robots.txt refused. */
+  async getBatchScrapeErrors(id: string): Promise<BatchScrapeErrors> {
+    return await this.batch.getBatchScrapeErrors(id);
+  }
+
+  /** Maxun Cloud only: cancel a batch scrape job. A job that already ended raises ConflictError. */
+  async cancelBatchScrape(id: string): Promise<BatchScrapeCancelResult> {
+    return await this.batch.cancelBatchScrape(id);
+  }
+
+  /** Maxun Cloud only: wait for a started batch scrape job to end and return every document. */
+  async waitForBatchScrape(id: string, wait?: BatchScrapeWaitOptions): Promise<BatchScrapeJob> {
+    return await this.batch.waitForBatchScrape(id, wait);
+  }
+
+  /**
+   * Maxun Cloud only: start a batch scrape and wait until it is completed,
+   * failed or cancelled. Returns the status with every document.
+   *
+   *     const job = await maxun.batchScrape(['https://a.com', 'https://b.com'], { formats: ['markdown'] });
+   *     job.data.forEach((doc) => console.log(doc.metadata.url, doc.markdown));
+   */
+  async batchScrape(urls: string[], options?: BatchScrapeOptions, wait?: BatchScrapeWaitOptions): Promise<BatchScrapeJob> {
+    return await this.batch.batchScrape(urls, options, wait);
   }
 
   /** Account info for this API key. */

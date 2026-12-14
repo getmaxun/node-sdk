@@ -34,6 +34,7 @@ On self-hosted Maxun, the LLM features (prompt extraction, document extraction, 
 | [`llm-extraction.ts`](./llm-extraction.ts) | Building a robot from a plain-English prompt |
 | [`basic-crawl.ts`](./basic-crawl.ts) | Crawling part of a site |
 | [`basic-search.ts`](./basic-search.ts) | Web search in discover and scrape mode |
+| [`batch-scrape.ts`](./batch-scrape.ts) | Scraping many URLs in one job, paging, errors and a signed webhook (Maxun Cloud) |
 | [`documents.ts`](./documents.ts) | Extracting from and converting PDF/DOCX/XLSX/CSV/images |
 | [`monitoring.ts`](./monitoring.ts) | Detecting changes between runs |
 | [`scheduling.ts`](./scheduling.ts) | Hourly, weekly and monthly schedules |

@@ -22,6 +22,7 @@ export { Crawl } from './crawl';
 export type { CrawlCreateOptions, CrawlCallOptions } from './crawl';
 export { Search } from './search';
 export type { SearchCreateOptions, SearchCallOptions } from './search';
+export { BatchScrape, verifyWebhookSignature, buildBatchScrapePayload, parseBatchScrapeNext } from './batch-scrape';
 export { Documents } from './documents';
 export type { DocumentOptions, DocumentExtractOptions, DocumentParseOptions } from './documents';
 
