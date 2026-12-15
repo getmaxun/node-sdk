@@ -6,7 +6,7 @@
 // Core Types
 // ======================
 
-/** `batch-scrape` robots are made by `maxun.startBatchScrape()` (hidden) or the dashboard. */
+/** `batch-scrape` robots are made by `maxun.startBatchScrape()` (one robot per call) or the dashboard. */
 export type RobotType = 'extract' | 'scrape' | 'crawl' | 'search' | 'doc-extract' | 'doc-parse' | 'batch-scrape';
 export type RobotMode = 'normal' | 'bulk';
 export type Format = 'markdown' | 'html' | 'rawHtml' | 'text' | 'links' | 'summary' | 'screenshot-visible' | 'screenshot-fullpage';
@@ -780,7 +780,7 @@ export interface BatchScrapeStartResult {
   id: string;
   /** The job's status URL. */
   url: string;
-  /** The (hidden) batch-scrape robot that runs the job. */
+  /** The batch-scrape robot created for this job (listed with your other robots, re-runnable). */
   robotId: string;
   /** URLs that were dropped as invalid (empty when none, or when ignoreInvalidURLs is false). */
   invalidURLs: string[];
