@@ -4,7 +4,9 @@
 
 import { inspect } from 'util';
 import { changedPagesFrom } from './monitoring';
-import { BatchScrapeData, ChangedPages, CrawlPageChange, ExtractionNotice, PageMetadata, RunError, RunErrorCode, RunResultData, RunStatus } from '../types';
+import {
+  BatchScrapeData, ChangedPages, CrawlPageChange, ExtractionNotice, PageMetadata, PageResult, RunError, RunErrorCode, RunResultData, RunStatus,
+} from '../types';
 
 type DataKey = keyof RunResultData['data'];
 
@@ -15,6 +17,7 @@ const RESULT_FIELDS: Array<[string, DataKey]> = [
   ['html', 'html'],
   ['rawHtml', 'rawHtml'],
   ['summary', 'summary'],
+  ['json', 'json'],
   ['links', 'links'],
   ['textData', 'textData'],
   ['listData', 'listData'],
@@ -67,6 +70,11 @@ export interface RunResultOptions {
  * `metadata` holds the page's status code, final URL, title, description and
  * language (scrape robots), and `error` / `errorCode` say why a stored run
  * failed.
+ *
+ * Maxun Cloud: `json` holds the data the 'json' format extracted (`null` when
+ * extraction failed). When the page was a PDF, `metadata` also has
+ * `contentType`, `numPages`, `totalPages` (if cut off) and `pdfOcr`. Crawl
+ * pages and search results carry `json`, `warning` and `metadata.creditsUsed`.
  */
 export class RunResult {
   runId!: string;
@@ -128,6 +136,15 @@ export class RunResult {
     return this.raw.data.summary;
   }
 
+  /**
+   * Maxun Cloud, scrape robots with the 'json' format: the extracted data
+   * (shaped by the robot's `jsonOptions`), or `null` when extraction failed.
+   * `undefined` when the run did not produce it.
+   */
+  get json(): any {
+    return this.raw.data.json;
+  }
+
   get links(): string[] {
     return this.raw.data.links || [];
   }
@@ -140,7 +157,7 @@ export class RunResult {
     return this.raw.data.listData || [];
   }
 
-  get crawlData(): any[] {
+  get crawlData(): PageResult[] {
     return this.raw.data.crawlData || [];
   }
 

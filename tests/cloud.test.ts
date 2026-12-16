@@ -78,6 +78,34 @@ describe('cloud-only features on a self-hosted server', () => {
     assert.equal(server.calls.length, 0);
   });
 
+  test('the json format, jsonOptions and PDF options', async () => {
+    const jsonOptions = { prompt: 'prices' };
+    await assert.rejects(selfHosted.scrape('P', 'https://e.com', { formats: ['json'], jsonOptions }), isCloudOnly(/JSON format/));
+    await assert.rejects(selfHosted.scrape('P', 'https://e.com', { formats: ['json'] }), isCloudOnly(/JSON format/));
+    await assert.rejects(selfHosted.scrape('P', 'https://e.com', { jsonOptions }), isCloudOnly(/JSON format/));
+    await assert.rejects(selfHosted.crawl('C', 'https://e.com', { formats: ['json'], jsonOptions }), isCloudOnly(/JSON format/));
+    await assert.rejects(
+      selfHosted.search('S', 'q', { mode: 'scrape', formats: ['json'], jsonOptions }),
+      isCloudOnly(/JSON format/)
+    );
+    await assert.rejects(selfHosted.scrape('P', 'https://e.com', { pageOptions: { parsePdf: false } }), isCloudOnly(/PDF options/));
+    await assert.rejects(selfHosted.crawl('C', 'https://e.com', { pageOptions: { parsePdf: true } }), isCloudOnly(/PDF options/));
+    await assert.rejects(selfHosted.search('S', 'q', { mode: 'scrape', pageOptions: { maxPdfPages: 5 } }), isCloudOnly(/PDF options/));
+    await assert.rejects(
+      selfHosted.client.createRobot({ meta: { name: 'P', id: '', type: 'scrape', formats: ['json'] }, workflow: [] }),
+      isCloudOnly(/JSON format/)
+    );
+
+    server.on('GET /robots/r1', { body: { data: robotRecord('r1', 'scrape') } });
+    const robot = await selfHosted.robots.get('r1');
+    await assert.rejects(robot.run({ formats: ['json'] }), isCloudOnly(/JSON format/));
+    await assert.rejects(robot.run({ jsonOptions }), isCloudOnly(/JSON format/));
+    await assert.rejects(robot.update({ jsonOptions }), isCloudOnly(/JSON format/));
+    await assert.rejects(robot.update({ pageOptions: { maxPdfPages: 2 } }), isCloudOnly(/PDF options/));
+    await assert.rejects(robot.update({ meta: { formats: ['json'] } }), isCloudOnly(/JSON format/));
+    assert.equal(server.calls.filter((c) => c.method !== 'GET').length, 0);
+  });
+
   test('features both editions support are not gated', async () => {
     server.on('POST /crawl', { status: 201, body: { data: robotRecord('c1', 'crawl') } });
     server.on('POST /search', { status: 201, body: { data: robotRecord('s1', 'search') } });

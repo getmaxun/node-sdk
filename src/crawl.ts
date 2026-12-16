@@ -2,15 +2,22 @@
  * Crawl - visit many pages of a site, starting from one URL, and scrape each one.
  */
 
-import { CrawlConfig, DEFAULT_CRAWL_CONFIG, Format, LlmOptions, RobotType } from './types';
+import { CrawlConfig, DEFAULT_CRAWL_CONFIG, Format, JsonOptions, LlmOptions, RobotType } from './types';
 import { Robot } from './robot/robot';
 import { Resource } from './resource';
-import { checkConcurrency, checkFormats, checkKeys, checkOptions, checkPageOptions, CRAWL_KEYS } from './scrape';
+import {
+  checkConcurrency, checkFormats, checkJsonForCloud, checkKeys, checkOptions, checkPageOptions, CRAWL_KEYS, requirePdfCloud,
+} from './scrape';
 import { checkName, checkUrl } from './naming';
 
 export interface CrawlCreateOptions extends LlmOptions {
   /** What to capture from each page. Defaults to ['markdown']. */
   formats?: Format[];
+  /**
+   * Maxun Cloud only. What the 'json' format extracts from each page: a
+   * `prompt`, a JSON `schema` (or a Zod schema), or both. Sent as `crawlConfig.jsonOptions`.
+   */
+  jsonOptions?: JsonOptions;
   /** Compare every run with the previous successful run. */
   monitor?: boolean;
 }
@@ -33,7 +40,8 @@ export class Crawl extends Resource {
    *   The server caps `limit` at 1000 and `maxDepth` at 10. `pageOptions`
    *   applies to every crawled page and is sent as `crawlConfig.scrapeOptions`.
    *   `allowExternalLinks`, `ignoreQueryParameters` and `concurrency` (1-10,
-   *   lowered to your plan's limit) are sent as given.
+   *   lowered to your plan's limit) are sent as given. PDF links are skipped
+   *   unless `pageOptions.parsePdf` is true (Maxun Cloud only).
    */
   async create(name: string, url: string, crawlConfig?: CrawlConfig, options?: CrawlCreateOptions): Promise<Robot> {
     if (!url) {
@@ -45,13 +53,17 @@ export class Crawl extends Resource {
       if (value !== undefined) (config as any)[key] = value;
     }
     checkPageOptions(config.pageOptions, 'pageOptions');
+    requirePdfCloud(this.client, config.pageOptions);
     checkConcurrency(config.concurrency);
 
-    const { monitor, formats, ...llm } = options || {};
+    const { monitor, formats, jsonOptions, ...llm } = options || {};
+    const checkedFormats = checkFormats(formats);
+    const checkedJson = checkJsonForCloud(this.client, checkedFormats, jsonOptions);
     const robot = await this.client.createCrawlRobot(url, {
       name,
       crawlConfig: config,
-      ...(formats ? { formats: checkFormats(formats) } : {}),
+      ...(checkedFormats ? { formats: checkedFormats } : {}),
+      ...(checkedJson ? { jsonOptions: checkedJson } : {}),
       ...llm,
     });
 
@@ -77,7 +89,7 @@ export class Crawl extends Resource {
     const robotName = checkName(name, call);
     checkOptions(options, call);
     checkKeys(options, CRAWL_KEYS, call);
-    const { formats, monitor, llmProvider, llmModel, llmApiKey, llmBaseUrl, ...configInput } = options;
+    const { formats, jsonOptions, monitor, llmProvider, llmModel, llmApiKey, llmBaseUrl, ...configInput } = options;
     checkFormats(formats);
     checkPageOptions(configInput.pageOptions, 'pageOptions');
     const crawlConfig: CrawlConfig = { ...DEFAULT_CRAWL_CONFIG };
@@ -86,6 +98,7 @@ export class Crawl extends Resource {
     }
     return await this.create(robotName, target, crawlConfig, {
       formats,
+      jsonOptions,
       monitor,
       llmProvider,
       llmModel,

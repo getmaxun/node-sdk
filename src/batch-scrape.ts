@@ -4,12 +4,19 @@
  *     const job = await maxun.batchScrape(['https://a.com', 'https://b.com'], { formats: ['markdown'] });
  *     for (const doc of job.data) console.log(doc.metadata.url, doc.markdown);
  *
+ *     // Structured data from every page (4 credits more per page with a result):
+ *     await maxun.batchScrape(urls, { formats: ['json'], jsonOptions: { prompt: 'Product name and price' } });
+ *
+ * PDFs are parsed by default (1 credit per parsed page): `scrapeOptions.parsePdf`
+ * (false skips them as NOT_A_PAGE) and `scrapeOptions.maxPdfPages` (1-500, default 50).
+ *
  * Every method throws `CloudOnlyError` before sending anything when the client
  * points at a self-hosted server.
  */
 
 import { createHmac, timingSafeEqual } from 'crypto';
 import { Client } from './client/maxun-client';
+import { checkJsonFormat } from './json-options';
 import { checkPageOptions } from './page-options';
 import { checkFormats, checkKeys, checkOptions } from './scrape';
 import {
@@ -31,7 +38,7 @@ import {
 import { requireCloud } from './utils';
 
 export const BATCH_SCRAPE_KEYS = [
-  'formats', 'scrapeOptions', 'concurrency', 'maxConcurrency', 'respectRobots', 'ignoreInvalidURLs', 'name', 'webhook',
+  'formats', 'jsonOptions', 'scrapeOptions', 'concurrency', 'maxConcurrency', 'respectRobots', 'ignoreInvalidURLs', 'name', 'webhook',
 ];
 const WEBHOOK_KEYS = ['url', 'headers', 'metadata', 'events', 'secret'];
 const RESERVED_WEBHOOK_HEADERS =
@@ -119,6 +126,8 @@ export function buildBatchScrapePayload(urls: string[], options: BatchScrapeOpti
   const payload: Record<string, any> = { urls: [...urls] };
   const formats = checkFormats(options.formats);
   if (formats) payload.formats = formats;
+  const jsonOptions = checkJsonFormat(formats, options.jsonOptions);
+  if (jsonOptions) payload.jsonOptions = jsonOptions;
   const scrapeOptions = checkPageOptions(options.scrapeOptions, 'scrapeOptions', { allowMobile: true });
   if (scrapeOptions) payload.scrapeOptions = scrapeOptions;
 

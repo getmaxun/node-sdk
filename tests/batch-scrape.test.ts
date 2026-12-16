@@ -346,3 +346,49 @@ describe('verifyWebhookSignature', () => {
     assert.throws(() => verifyWebhookSignature(body, sign(body), ''), /secret/);
   });
 });
+
+describe('json format and PDF options', () => {
+  test('json with jsonOptions and PDF scrapeOptions are sent as the server reads them', async () => {
+    server.on('POST /batch/scrape', { body: { success: true, id: JOB, url: 'u', robotId: 'rb1' } });
+    await cloud.startBatchScrape(['https://a.com/r.pdf'], {
+      formats: ['markdown', 'json'],
+      jsonOptions: { prompt: '  Title and price  ', schema: { type: 'object', properties: { title: { type: 'string' } } } },
+      scrapeOptions: { parsePdf: true, maxPdfPages: 10 },
+    });
+    assert.deepEqual(server.last('POST /batch/scrape').json, {
+      urls: ['https://a.com/r.pdf'],
+      formats: ['markdown', 'json'],
+      jsonOptions: { prompt: 'Title and price', schema: { type: 'object', properties: { title: { type: 'string' } } } },
+      scrapeOptions: { parsePdf: true, maxPdfPages: 10 },
+    });
+  });
+
+  test('json and jsonOptions must come together; bad PDF options are refused (nothing is sent)', async () => {
+    await assert.rejects(cloud.startBatchScrape(['https://a.com'], { formats: ['json'] }), /needs jsonOptions/);
+    await assert.rejects(cloud.startBatchScrape(['https://a.com'], { formats: ['markdown'], jsonOptions: { prompt: 'x' } }), /only applies with the 'json' format/);
+    await assert.rejects(cloud.startBatchScrape(['https://a.com'], { formats: ['json'], jsonOptions: {} }), /needs a prompt, a schema or both/);
+    await assert.rejects(cloud.startBatchScrape(['https://a.com'], { formats: ['json'], jsonOptions: { prompt: 'x'.repeat(5001) } }), /at most 5000/);
+    await assert.rejects(cloud.startBatchScrape(['https://a.com'], { formats: [{ type: 'json' } as any] }), TypeError);
+    await assert.rejects(cloud.startBatchScrape(['https://a.com'], { scrapeOptions: { maxPdfPages: 501 } }), /maxPdfPages/);
+    await assert.rejects(cloud.startBatchScrape(['https://a.com'], { scrapeOptions: { parsePdf: 'yes' as any } }), /parsePdf must be true or false/);
+    assert.equal(server.called('POST /batch/scrape'), false);
+  });
+
+  test('documents and errors carry json, warning, PDF metadata and PDF error codes', async () => {
+    const pdfDoc = {
+      json: { title: 'Annual report' }, warning: 'PDF truncated: parsed 2 of 9 pages', markdown: '# r',
+      metadata: { url: 'https://e.com/r.pdf', sourceURL: 'https://e.com/r.pdf', statusCode: 200, index: 0, scrapedAt: null, contentType: 'application/pdf', numPages: 2, totalPages: 9, pdfOcr: false, creditsUsed: 6 },
+    };
+    server.on(`GET /batch/scrape/${JOB}`, pagedStatus([pdfDoc]));
+    const job = await cloud.getAllBatchScrapeData(JOB);
+    const d = job.data[0];
+    assert.deepEqual(d.json, { title: 'Annual report' });
+    assert.equal(d.warning, 'PDF truncated: parsed 2 of 9 pages');
+    assert.equal(d.metadata.numPages, 2);
+    assert.equal(d.metadata.totalPages, 9);
+    assert.equal(d.metadata.creditsUsed, 6);
+    server.on(`GET /batch/scrape/${JOB}/errors`, { body: { errors: [{ index: 1, url: 'https://e.com/x.pdf', error: 'encrypted', errorCode: 'PDF_ENCRYPTED', statusCode: null, timestamp: null }], robotsBlocked: [] } });
+    const errs = await cloud.getBatchScrapeErrors(JOB);
+    assert.equal(errs.errors[0].errorCode, 'PDF_ENCRYPTED');
+  });
+});
