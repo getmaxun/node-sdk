@@ -10,6 +10,10 @@ import { RunResult } from './run-result';
 const firstContent = (value: any): string | undefined =>
   Array.isArray(value) && value[0] && typeof value[0] === 'object' ? value[0].content || undefined : undefined;
 
+/** The 'json' format is stored as `[{ content: <object|null> }]`; `null` means extraction failed. */
+const jsonContent = (value: any): any =>
+  Array.isArray(value) && value[0] && typeof value[0] === 'object' && 'content' in value[0] ? value[0].content : undefined;
+
 /**
  * Build a RunResult from a stored run, the same way the server builds the
  * result of `robot.run()`.
@@ -60,6 +64,9 @@ export function resultFromRun(raw: RunData, monitored?: boolean): RunResult {
       html: content('html'),
       rawHtml: content('rawHtml'),
       summary: content('summary'),
+      ...(jsonContent(output.json) !== undefined || jsonContent(scrape.json) !== undefined
+        ? { json: jsonContent(output.json) ?? jsonContent(scrape.json) ?? null }
+        : {}),
       promptResult: firstContent(output.promptResult) ?? null,
       links: links.map((link) => (link && typeof link === 'object' && 'url' in link ? link.url : link)),
       documentData: output.scrapeDoc?.data,

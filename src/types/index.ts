@@ -8,7 +8,12 @@
 
 export type RobotType = 'extract' | 'scrape' | 'crawl' | 'search' | 'doc-extract' | 'doc-parse';
 export type RobotMode = 'normal' | 'bulk';
-export type Format = 'markdown' | 'html' | 'rawHtml' | 'text' | 'links' | 'summary' | 'screenshot-visible' | 'screenshot-fullpage';
+/**
+ * Output formats. `'json'` (Maxun Cloud only) returns structured data shaped by
+ * `jsonOptions` (a prompt and/or a JSON Schema) in `result.json` and in each
+ * crawl or search page's `json`.
+ */
+export type Format = 'markdown' | 'html' | 'rawHtml' | 'text' | 'links' | 'summary' | 'json' | 'screenshot-visible' | 'screenshot-fullpage';
 export type DocumentFormat = 'markdown' | 'html' | 'links' | 'summary';
 export type RunStatus = 'running' | 'queued' | 'success' | 'failed' | 'aborting' | 'aborted';
 export type TimeUnit = 'MINUTES' | 'HOURS' | 'DAYS' | 'WEEKS' | 'MONTHS';
@@ -18,7 +23,7 @@ export type WebhookEvent = 'run_completed' | 'run_failed';
 export type PaginationType = 'scrollDown' | 'scrollUp' | 'clickNext' | 'clickLoadMore' | 'none';
 
 export const SCRAPE_FORMATS: Format[] = [
-  'markdown', 'html', 'rawHtml', 'text', 'links', 'summary', 'screenshot-visible', 'screenshot-fullpage',
+  'markdown', 'html', 'rawHtml', 'text', 'links', 'summary', 'json', 'screenshot-visible', 'screenshot-fullpage',
 ];
 export const DOCUMENT_FORMATS: DocumentFormat[] = ['markdown', 'html', 'links', 'summary'];
 export const WEBHOOK_EVENTS: WebhookEvent[] = ['run_completed', 'run_failed'];
@@ -71,6 +76,15 @@ export interface PageOptions {
   cookies?: PageCookie[];
   /** Block requests to common ad and tracker hosts. */
   blockAds?: boolean;
+  /**
+   * Maxun Cloud only. Parse a URL that turns out to be a PDF into the
+   * requested formats instead of skipping it. On by default for scrape and
+   * search; off by default for crawls (set `true` to parse linked PDFs).
+   * Each parsed PDF page costs 1 credit.
+   */
+  parsePdf?: boolean;
+  /** Maxun Cloud only. Parse at most this many pages of each PDF (1-500, default 50). */
+  maxPdfPages?: number;
 }
 
 /** Page options for a single-page scrape: everything in `PageOptions`, plus `mobile`. */
@@ -82,8 +96,10 @@ export interface ScrapePageOptions extends PageOptions {
 /** Keys allowed in `PageOptions` (crawl and search). */
 export const PAGE_OPTION_KEYS: Array<keyof PageOptions> = [
   'onlyMainContent', 'waitFor', 'waitForSelector', 'timeout', 'includeTags', 'excludeTags',
-  'headers', 'cookies', 'blockAds',
+  'headers', 'cookies', 'blockAds', 'parsePdf', 'maxPdfPages',
 ];
+/** Page options that only Maxun Cloud supports. */
+export const CLOUD_PAGE_OPTION_KEYS: Array<keyof PageOptions> = ['parsePdf', 'maxPdfPages'];
 /** Keys allowed in `ScrapePageOptions` (scrape). */
 export const SCRAPE_PAGE_OPTION_KEYS: Array<keyof ScrapePageOptions> = [...PAGE_OPTION_KEYS, 'mobile'];
 
@@ -97,6 +113,39 @@ export const PAGE_OPTION_LIMITS = {
   headersMax: 50,
   headerValueMaxLength: 4096,
   cookiesMax: 100,
+  maxPdfPagesMin: 1,
+  maxPdfPagesMax: 500,
+};
+
+/**
+ * Maxun Cloud only. Settings for the `'json'` format: what to extract from each
+ * page. Give a `prompt`, a `schema`, or both.
+ *
+ * - `prompt`: what to extract, in plain English (at most 5,000 characters).
+ * - `schema`: a JSON Schema whose top level is an object (see `JsonSchema` for
+ *   the supported keywords; at most 32 KB, 6 levels deep and 200 properties).
+ *   A Zod schema is converted for you when `zod` (v4 schemas) or
+ *   `zod-to-json-schema` (v3 schemas) is installed.
+ *
+ * With only a prompt, Maxun infers one schema for the whole run, so every
+ * crawl or search page returns the same keys. Each page with a `json` result
+ * costs 4 credits on top of the page itself.
+ */
+export interface JsonOptions {
+  prompt?: string;
+  schema?: JsonSchema | Record<string, any> | ZodLike;
+}
+
+/** A Zod schema (v3 or v4), detected at run time; Zod is not a dependency of the SDK. */
+export interface ZodLike {
+  safeParse: (...args: any[]) => any;
+  [key: string]: any;
+}
+
+/** Server-side limits for `jsonOptions`. */
+export const JSON_OPTIONS_LIMITS = {
+  promptMaxLength: 5000,
+  schemaMaxBytes: 32 * 1024,
 };
 
 /** Why an extraction stopped. */
@@ -111,7 +160,11 @@ export type ExtractionStopReason =
   /** The page answered with HTTP status 400 or higher; whatever content it returned is kept. */
   | 'http_error'
   /** The document or page was too long for the model; the LLM saw a truncated copy. */
-  | 'context_truncated';
+  | 'context_truncated'
+  /** Maxun Cloud: the `json` format failed on some pages; those pages have `json: null` and a `warning`. */
+  | 'json_extraction_failed'
+  /** Maxun Cloud: a PDF had more pages than `maxPdfPages` (or the OCR limit); only the first pages were parsed. */
+  | 'pdf_truncated';
 
 /** Why a run failed or was cancelled. */
 export type RunErrorCode =
@@ -142,8 +195,56 @@ export interface PageMetadata {
   title: string | null;
   description: string | null;
   language: string | null;
+  /** Maxun Cloud: the response's content type, e.g. `'application/pdf'` for a parsed PDF. */
+  contentType?: string;
+  /** Maxun Cloud, PDFs: pages parsed (and billed). */
+  numPages?: number;
+  /** Maxun Cloud, PDFs: pages in the document, present only when more than `numPages` (cut off by `maxPdfPages`). */
+  totalPages?: number;
+  /** Maxun Cloud, PDFs: true when the PDF had no text layer and was read with OCR. */
+  pdfOcr?: boolean;
+  /** Maxun Cloud, PDFs: the document's author, when it names one. */
+  author?: string;
+  /** Maxun Cloud, scrape robots: set when something degraded but content was kept (e.g. a PDF was cut off). */
+  warning?: string;
+  /** Maxun Cloud, crawl and search pages: credits this page cost (PDF pages plus the `json` surcharge). */
+  creditsUsed?: number;
+  [key: string]: any;
 }
 
+/**
+ * Why a crawl page or search result has no content. The PDF codes are Maxun
+ * Cloud only; `NOT_A_PAGE` is a skipped file link (or a PDF with `parsePdf: false`).
+ */
+export type PageErrorCode =
+  | 'PDF_TOO_LARGE'
+  | 'PDF_DOWNLOAD_FAILED'
+  | 'URL_NOT_ALLOWED'
+  | 'NOT_A_PDF'
+  | 'PDF_PARSE_FAILED'
+  | 'PDF_ENCRYPTED'
+  | 'NOT_A_PAGE'
+  | 'ROBOTS_DISALLOWED'
+  | (string & {});
+
+/** One crawled page or scraped search result: the requested formats plus metadata. */
+export interface PageResult {
+  url?: string;
+  markdown?: string;
+  html?: string;
+  rawHtml?: string;
+  text?: string;
+  links?: string[];
+  summary?: string;
+  /** Maxun Cloud, the `'json'` format: the extracted data, or `null` when extraction failed (see `warning`). */
+  json?: any;
+  /** Maxun Cloud: set when something degraded but content was kept, e.g. JSON extraction failed or a PDF was cut off. */
+  warning?: string;
+  metadata?: PageMetadata;
+  error?: string;
+  errorCode?: PageErrorCode;
+  [key: string]: any;
+}
 /**
  * A JSON Schema (draft-07 subset) for LLM extraction. The server accepts
  * `type`, `properties`, `items`, `required`, `enum`, `description`, `title`,
@@ -177,6 +278,8 @@ export interface ExtractionNotice {
   /** Name of the list, when known. */
   listKey?: string;
   detail?: string;
+  /** Maxun Cloud: the page error code when a scrape failed (e.g. `PDF_TOO_LARGE`). */
+  errorCode?: PageErrorCode;
 }
 
 /**
@@ -205,6 +308,8 @@ export interface RobotMeta extends LlmOptions {
   compareRuns?: boolean;
   /** Scrape robots: page options (see `ScrapePageOptions`). null clears them on update. */
   scrapeOptions?: ScrapePageOptions | null;
+  /** Scrape robots with the 'json' format (Maxun Cloud): what to extract. */
+  jsonOptions?: JsonOptions;
   [key: string]: any;
 }
 
@@ -371,7 +476,8 @@ export interface RunResultData {
   data: {
     textData?: Record<string, any>;
     listData?: Record<string, any>[];
-    crawlData?: any[];
+    /** Crawl robots: one entry per page. */
+    crawlData?: PageResult[];
     searchData?: Record<string, any>;
     text?: string;
     markdown?: string;
@@ -380,6 +486,8 @@ export interface RunResultData {
     rawHtml?: string;
     links?: string[];
     summary?: string;
+    /** Scrape robots with the 'json' format (Maxun Cloud): the extracted data, or `null` when extraction failed. */
+    json?: any;
     promptResult?: string | null;
     documentData?: any;
     binaryOutput?: Record<string, string>;
@@ -448,6 +556,11 @@ export interface RunDiffResult {
 export interface ExecutionOptions {
   /** Output formats for this run only (defaults to the robot's). */
   formats?: Format[];
+  /**
+   * Maxun Cloud only: JSON extraction settings for this run only, replacing the
+   * robot's stored `jsonOptions` (scrape, crawl and search robots).
+   */
+  jsonOptions?: JsonOptions;
   /** A question for the LLM about the page, this run only (scrape robots). */
   smartQueries?: string;
   /** Document robots only, Maxun Cloud only: run on the document at this public http(s) URL instead of the stored one (this run only). */
@@ -641,6 +754,8 @@ export interface CrawlOptions extends LlmOptions {
   name?: string;
   crawlConfig: CrawlConfig;
   formats?: Format[];
+  /** Maxun Cloud only: settings for the 'json' format, sent as `crawlConfig.jsonOptions`. */
+  jsonOptions?: JsonOptions;
 }
 
 export type SearchMode = 'discover' | 'scrape';
@@ -687,6 +802,8 @@ export interface SearchOptions extends LlmOptions {
   name?: string;
   searchConfig: SearchConfig;
   formats?: Format[];
+  /** Maxun Cloud only: settings for the 'json' format, sent as `searchConfig.jsonOptions`. */
+  jsonOptions?: JsonOptions;
   /** Maxun Cloud only: compare every run with the previous one (sent as `compareRuns`). */
   monitor?: boolean;
 }

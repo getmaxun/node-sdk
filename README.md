@@ -88,7 +88,7 @@ The name is required. It is how the robot appears in the Maxun dashboard. Unknow
 
 ```javascript
 const robot = await maxun.scrape('Pricing', 'https://example.com/pricing', {
-  formats: ['markdown', 'rawHtml'],   // also: html, text, links, summary, screenshot-visible, screenshot-fullpage
+  formats: ['markdown', 'rawHtml'],   // also: html, text, links, summary, json, screenshot-visible, screenshot-fullpage
   pageOptions: {
     onlyMainContent: false,           // keep headers, navs and footers (default true)
     waitFor: 2000,                    // extra ms to wait after the page is ready
@@ -108,7 +108,7 @@ console.log(result.markdown, result.rawHtml);
 
 `html` is cleaned HTML; `rawHtml` is the page's full HTML without any cleaning. Change a scrape robot's page options later with `robot.update({ pageOptions: {...} })` (`null` clears them).
 
-Page options are checked before anything is sent, against the server's limits: `waitFor` 0-60000 ms, `timeout` 1000-120000 ms, at most 50 `includeTags`/`excludeTags` of up to 500 characters each, at most 50 `headers` (values up to 4096 characters; `Host`, `Content-Length` and `Cookie` are not allowed, use `cookies`), at most 100 `cookies`. Unknown keys throw a `TypeError`.
+Page options are checked before anything is sent, against the server's limits: `waitFor` 0-60000 ms, `timeout` 1000-120000 ms, at most 50 `includeTags`/`excludeTags` of up to 500 characters each, at most 50 `headers` (values up to 4096 characters; `Host`, `Content-Length` and `Cookie` are not allowed, use `cookies`), at most 100 `cookies`, `maxPdfPages` 1-500. Unknown keys throw a `TypeError`.
 
 ## Crawl
 
@@ -154,6 +154,59 @@ console.log(result.searchData);
 
 Scrape results have `result.metadata`, and every crawl page and scraped search result has `page.metadata`, with what the browser saw: `{ statusCode, finalUrl, title, description, language }` (`statusCode`, `title`, `description` and `language` may be `null`). A page that answers with HTTP 400 or higher keeps whatever content it returned and adds a notice with `stopReason: 'http_error'`.
 
+## JSON format
+
+Maxun Cloud only. Add `'json'` to `formats` and say what to extract in `jsonOptions`: a `prompt`, a JSON `schema`, or both. Works for scrape, crawl and search (scrape mode) robots.
+
+```javascript
+const schema = {
+  type: 'object',
+  properties: {
+    plans: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, monthlyPrice: { type: 'number' } } } },
+  },
+};
+const robot = await maxun.scrape('Pricing', 'https://example.com/pricing', {
+  formats: ['markdown', 'json'],
+  jsonOptions: { prompt: 'Every plan with its monthly price', schema },
+});
+const result = await robot.run();
+console.log(result.json);            // { plans: [{ name: 'Pro', monthlyPrice: 29 }, ...] }, or null if extraction failed
+
+const docs = await maxun.crawl('Docs', 'https://docs.example.com', {
+  limit: 20,
+  formats: ['markdown', 'json'],
+  jsonOptions: { prompt: 'Page title, author and last-updated date' },
+});
+for (const page of (await docs.run()).crawlData) console.log(page.url, page.json, page.warning);
+```
+
+- `prompt` is at most 5,000 characters. `schema` must have `type: 'object'` at the top level and follows the same subset as below (at most 32 KB). With only a prompt, Maxun infers one schema per run, so every page returns the same keys.
+- `schema` may also be a [Zod](https://zod.dev) schema. It is converted with Zod 4's `toJSONSchema` or, for Zod 3, with `zod-to-json-schema` (install it yourself; neither is a dependency of the SDK). `$ref`s are inlined, nullable fields become `type: [..., 'null']`, and keywords the server does not accept (`minLength`, `default`, ...) are dropped.
+- `'json'` needs `jsonOptions`, and `jsonOptions` needs `'json'` in `formats`; both are checked before anything is sent. A discover search cannot use `'json'`.
+- When extraction fails on a page, its `json` is `null`, crawl and search pages get a `warning`, and `notices` has a `json_extraction_failed` entry.
+- Override the options for one run with `robot.run({ jsonOptions })`, or change a scrape robot's with `robot.update({ jsonOptions })`.
+- Each page with a `json` result costs 4 credits on top of the page (5 for an HTML page). Crawl and search pages report what they cost in `page.metadata.creditsUsed`.
+
+## PDF parsing
+
+Maxun Cloud only. When a scraped URL turns out to be a PDF (by URL, Content-Type or a download), Maxun downloads and parses it into the requested formats (`markdown`, `html`, `text`, `links`, `summary`, `json`) instead of skipping it. Two page options control it:
+
+```javascript
+await maxun.scrape('Report', 'https://example.com/annual-report.pdf', {
+  formats: ['markdown', 'json'],
+  jsonOptions: { prompt: 'Company, fiscal year and revenue' },
+  pageOptions: { maxPdfPages: 20 },    // parse at most 20 pages (1-500, default 50)
+});
+await maxun.crawl('Papers', 'https://example.com/papers', {
+  pageOptions: { parsePdf: true },     // crawls skip PDFs unless you turn this on
+});
+```
+
+- `parsePdf` is on by default for scrape and search, and off by default for crawls (so existing crawls do not start billing linked PDFs). `parsePdf: false` skips PDFs (`errorCode: 'NOT_A_PAGE'`).
+- Parsed PDFs add `contentType: 'application/pdf'`, `numPages` (pages parsed), `totalPages` (only when the document had more than `maxPdfPages`) and `pdfOcr` (scanned PDFs read with OCR) to `metadata`. A cut-off PDF also gets a `pdf_truncated` notice.
+- A parsed PDF costs 1 credit per parsed page instead of 1 for the URL, plus 4 for `json` (per document, not per page).
+- A PDF that cannot be parsed has an `errorCode` on its crawl or search page (a failed scrape run says why): `PDF_TOO_LARGE` (over 20 MB), `PDF_DOWNLOAD_FAILED`, `URL_NOT_ALLOWED`, `NOT_A_PDF`, `PDF_PARSE_FAILED` or `PDF_ENCRYPTED`.
+
 ## JSON Schema extraction
 
 Maxun Cloud only. Give prompt and document extraction a JSON Schema to get data in exactly that shape (keys kept as written), instead of a schema inferred from the prompt. Every run's output is checked against it.
@@ -172,7 +225,7 @@ The server accepts a draft-07 subset: `type`, `properties`, `items`, `required`,
 
 ## Truncated results
 
-Every run result has `isTruncated` and `notices`. `notices` says why each list, crawl or search extraction stopped (`stopReason`: `limit_reached`, `no_more_pages`, `max_iterations`, `time_limit`, `no_progress`, `error`, `page_limit_default_applied`, `http_error` (a page answered with HTTP 400 or higher) or `context_truncated` (the content was too long for the model, which saw a shortened copy), plus `itemsCollected`). `isTruncated` is `true` when one of them stopped before the source was exhausted for a reason other than your own limit:
+Every run result has `isTruncated` and `notices`. `notices` says why each list, crawl or search extraction stopped (`stopReason`: `limit_reached`, `no_more_pages`, `max_iterations`, `time_limit`, `no_progress`, `error`, `page_limit_default_applied`, `http_error` (a page answered with HTTP 400 or higher) or `context_truncated` (the content was too long for the model, which saw a shortened copy), `json_extraction_failed` or `pdf_truncated` (Maxun Cloud), plus `itemsCollected`). `isTruncated` is `true` when one of them stopped before the source was exhausted for a reason other than your own limit:
 
 ```javascript
 const result = await robot.run();
@@ -196,6 +249,8 @@ Everything else in this README works on both Maxun Cloud and self-hosted Maxun (
 | Documents from a URL | `maxun.documents.extract/parse(name, 'https://...')`, `robot.run({ documentUrl })` |
 | Replacing a robot's document | `robot.replaceDocument(file)` |
 | Custom JSON Schema | `schema` in `maxun.extract(...)` and `maxun.documents.extract(...)` |
+| JSON format | `formats: ['json']` and `jsonOptions` on scrape, crawl and search; `robot.run({ jsonOptions })`; `robot.update({ jsonOptions })` |
+| PDF parsing options | `pageOptions.parsePdf` and `pageOptions.maxPdfPages` |
 
 Some results are only filled in by Maxun Cloud and stay empty on self-hosted servers: `notices`/`isTruncated`, run error codes, `result.metadata` and `page.metadata`, and `result.crawlChanges` (per-page changes of monitored crawl and search robots; crawl `changedPages` is computed by the SDK when the server does not compare crawls). Maxun Cloud does not apply `smartQueries` passed to `robot.run()` (the SDK warns); set them on the robot instead.
 

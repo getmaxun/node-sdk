@@ -3,7 +3,8 @@
  * mirroring the server's limits so mistakes fail before any request is made.
  */
 
-import { PAGE_OPTION_KEYS, PAGE_OPTION_LIMITS, PageOptions, SCRAPE_PAGE_OPTION_KEYS } from './types';
+import { CLOUD_PAGE_OPTION_KEYS, PAGE_OPTION_KEYS, PAGE_OPTION_LIMITS, PageOptions, SCRAPE_PAGE_OPTION_KEYS } from './types';
+import { requireCloud } from './utils';
 
 const DISALLOWED_HEADERS = ['host', 'content-length', 'cookie'];
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -47,7 +48,7 @@ export function checkPageOptions<T extends PageOptions>(
   const o = options as Record<string, any>;
   const L = PAGE_OPTION_LIMITS;
 
-  for (const key of ['onlyMainContent', 'blockAds', 'mobile']) {
+  for (const key of ['onlyMainContent', 'blockAds', 'mobile', 'parsePdf']) {
     if (o[key] !== undefined && typeof o[key] !== 'boolean') throw new TypeError(`${field}.${key} must be true or false.`);
   }
   if (o.waitFor !== undefined && (!Number.isInteger(o.waitFor) || o.waitFor < 0 || o.waitFor > L.waitForMax)) {
@@ -58,6 +59,12 @@ export function checkPageOptions<T extends PageOptions>(
   }
   if (o.waitForSelector !== undefined && (typeof o.waitForSelector !== 'string' || o.waitForSelector.length > L.selectorMaxLength)) {
     throw new TypeError(`${field}.waitForSelector must be a CSS selector of at most ${L.selectorMaxLength} characters.`);
+  }
+  if (
+    o.maxPdfPages !== undefined &&
+    (!Number.isInteger(o.maxPdfPages) || o.maxPdfPages < L.maxPdfPagesMin || o.maxPdfPages > L.maxPdfPagesMax)
+  ) {
+    throw new TypeError(`${field}.maxPdfPages must be a whole number of pages between ${L.maxPdfPagesMin} and ${L.maxPdfPagesMax}.`);
   }
   if (o.includeTags !== undefined) checkSelectorList(o.includeTags, `${field}.includeTags`);
   if (o.excludeTags !== undefined) checkSelectorList(o.excludeTags, `${field}.excludeTags`);
@@ -98,4 +105,15 @@ export function checkPageOptions<T extends PageOptions>(
   }
 
   return Object.keys(options).some((key) => o[key] !== undefined) ? options : undefined;
+}
+
+/**
+ * PDF parsing (`parsePdf`, `maxPdfPages`) is Maxun Cloud only: throw
+ * CloudOnlyError when either is set and the client points at a self-hosted server.
+ */
+export function requirePdfCloud(client: { isCloud: boolean }, options: PageOptions | null | undefined): void {
+  if (!options || typeof options !== 'object') return;
+  if (CLOUD_PAGE_OPTION_KEYS.some((key) => (options as Record<string, any>)[key] !== undefined && (options as Record<string, any>)[key] !== null)) {
+    requireCloud(client, 'PDF options (pageOptions.parsePdf/maxPdfPages)');
+  }
 }

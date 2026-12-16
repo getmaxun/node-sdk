@@ -15,14 +15,21 @@ import {
   RunResultData,
   MaxunError,
   ScrapePageOptions,
+  JsonOptions,
 } from '../types';
 import { inspect } from 'util';
 import { Client } from '../client/maxun-client';
 import { parseTime, requireCloud, warn } from '../utils';
-import { checkPageOptions } from '../page-options';
+import { checkPageOptions, requirePdfCloud } from '../page-options';
+import { checkJsonOptions } from '../json-options';
 import { RunResult } from './run-result';
 import { Run } from './run';
 import { changedPagesFrom, compareCrawl, crawlDiff, crawlPages, previousSuccessfulRun } from './monitoring';
+
+/** The 'json' format's stored output: `[{ content: <object|null> }]`. */
+function jsonContent(value: unknown): any {
+  return Array.isArray(value) && value[0] && typeof value[0] === 'object' && 'content' in value[0] ? value[0].content : undefined;
+}
 
 /** Robot types that support change monitoring (`search`: Maxun Cloud only). */
 export const MONITORABLE_TYPES: RobotType[] = ['scrape', 'crawl', 'extract', 'search'];
@@ -103,6 +110,7 @@ export class Robot {
    * Run the robot and wait for it to finish.
    *
    * @param options.formats Output formats for this run only.
+   * @param options.jsonOptions Maxun Cloud only: JSON extraction settings for this run only (replaces the robot's).
    * @param options.smartQueries A question for the LLM about the page, this run only.
    * @param options.documentUrl Document robots: run on this public http(s) URL instead of the stored document.
    * @param options.timeout Milliseconds to wait. By default waits until the run finishes.
@@ -122,14 +130,15 @@ export class Robot {
 
   /**
    * The run endpoint leaves out links, document-extract data and a scrape's
-   * page metadata, so read them from the stored run.
+   * page metadata (and, on older servers, its JSON), so read them from the stored run.
    */
   private async addMissingOutputs(result: RunResultData, formats: string[]): Promise<void> {
     const wantsLinks = formats.includes('links');
     const isDocument = this.type === 'doc-extract';
     // Only Maxun Cloud stores a scrape's page metadata, so only it is asked.
     const wantsMetadata = this.type === 'scrape' && this.client.isCloud && result.data.metadata === undefined;
-    if (!(wantsLinks || isDocument || wantsMetadata) || !result.runId) return;
+    const wantsJson = this.type === 'scrape' && this.client.isCloud && formats.includes('json') && result.data.json === undefined;
+    if (!(wantsLinks || isDocument || wantsMetadata || wantsJson) || !result.runId) return;
     let run: RunData;
     try {
       run = await this.client.getRun(this.id, result.runId);
@@ -150,6 +159,10 @@ export class Robot {
     if (wantsMetadata) {
       const metadata = output.scrape?.metadata ?? output.metadata;
       if (metadata && typeof metadata === 'object') result.data.metadata = metadata;
+    }
+    if (wantsJson) {
+      const json = jsonContent(output.json) ?? jsonContent(output.scrape?.json);
+      if (json !== undefined) result.data.json = json;
     }
   }
 
@@ -330,11 +343,17 @@ export class Robot {
    * `pageOptions: null` or `{}` clears them:
    *
    *     await robot.update({ pageOptions: { waitFor: 2000, mobile: true } });
+   *
+   * and, on Maxun Cloud, `jsonOptions` for the 'json' format (sent as
+   * `meta.jsonOptions`; change `meta.formats` in the same call to add or drop 'json'):
+   *
+   *     await robot.update({ jsonOptions: { prompt: 'Plan names and monthly prices' } });
    */
   async update(updates: {
     meta?: Partial<RobotData['recording_meta']>;
     workflow?: any[];
     pageOptions?: ScrapePageOptions | null;
+    jsonOptions?: JsonOptions | null;
     [key: string]: any;
   }): Promise<void> {
     let payload: Record<string, any> = updates;
@@ -344,9 +363,26 @@ export class Robot {
         throw new TypeError(`pageOptions can only be updated on scrape robots; this robot is a ${this.type} robot.`);
       }
       const scrapeOptions = checkPageOptions(pageOptions, 'pageOptions', { allowMobile: true });
+      requirePdfCloud(this.client, scrapeOptions);
       payload = { ...rest, meta: { ...(rest.meta || {}), scrapeOptions: scrapeOptions || null } };
     } else if (updates.meta && updates.meta.scrapeOptions) {
       checkPageOptions(updates.meta.scrapeOptions, 'meta.scrapeOptions', { allowMobile: true });
+      requirePdfCloud(this.client, updates.meta.scrapeOptions);
+    }
+    if ('jsonOptions' in payload) {
+      const { jsonOptions, ...rest } = payload;
+      if (this.type !== 'scrape') {
+        throw new TypeError(`jsonOptions can only be updated on scrape robots; this robot is a ${this.type} robot.`);
+      }
+      requireCloud(this.client, 'JSON format (jsonOptions)');
+      const checked = jsonOptions === null ? null : checkJsonOptions(jsonOptions, 'jsonOptions');
+      payload = { ...rest, meta: { ...(rest.meta || {}), jsonOptions: checked } };
+    } else if (payload.meta && payload.meta.jsonOptions) {
+      requireCloud(this.client, 'JSON format (jsonOptions)');
+      payload = { ...payload, meta: { ...payload.meta, jsonOptions: checkJsonOptions(payload.meta.jsonOptions, 'meta.jsonOptions') } };
+    }
+    if (Array.isArray(payload.meta?.formats) && payload.meta.formats.includes('json')) {
+      requireCloud(this.client, 'JSON format (formats: ["json"])');
     }
     this.robotData = await this.client.updateRobot(this.id, payload as any);
   }

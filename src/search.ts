@@ -2,16 +2,23 @@
  * Search - search the web (DuckDuckGo) and optionally scrape every result.
  */
 
-import { Format, LlmOptions, PageOptions, RobotType, SearchConfig, SearchMode, SearchTimeRange } from './types';
+import { Format, JsonOptions, LlmOptions, PageOptions, RobotType, SearchConfig, SearchMode, SearchTimeRange } from './types';
 import { Robot } from './robot/robot';
 import { Resource } from './resource';
-import { checkConcurrency, checkFormats, checkKeys, checkOptions, checkPageOptions, SEARCH_KEYS } from './scrape';
+import {
+  checkConcurrency, checkFormats, checkJsonForCloud, checkKeys, checkOptions, checkPageOptions, requirePdfCloud, SEARCH_KEYS,
+} from './scrape';
 import { checkName } from './naming';
 import { warn } from './utils';
 
 export interface SearchCreateOptions extends LlmOptions {
   /** What to capture from each result in scrape mode. Defaults to ['markdown']. */
   formats?: Format[];
+  /**
+   * Maxun Cloud only, scrape mode. What the 'json' format extracts from each
+   * result: a `prompt`, a JSON `schema` (or a Zod schema), or both. Sent as `searchConfig.jsonOptions`.
+   */
+  jsonOptions?: JsonOptions;
   /**
    * Maxun Cloud only: compare every run with the previous one and report the
    * results that were added, removed or changed (`result.changedPages`).
@@ -91,9 +98,13 @@ export class Search extends Resource {
     if (checkPageOptions(pageOptions, 'pageOptions')) {
       config.pageOptions = pageOptions;
     }
+    requirePdfCloud(this.client, config.pageOptions);
     checkConcurrency(config.concurrency);
     if (config.concurrency !== undefined && config.mode === 'discover') {
       warn("concurrency only applies in mode 'scrape'; a discover search does not open the result pages.");
+    }
+    if (config.mode === 'discover' && (options?.formats?.includes('json') || (options?.jsonOptions !== undefined && options?.jsonOptions !== null))) {
+      throw new TypeError("The 'json' format only works in mode 'scrape'; a discover search does not open the result pages.");
     }
     if (options?.formats && config.mode === 'discover') {
       warn("formats only apply in mode 'scrape'; a discover search returns result links only. Pass mode: 'scrape' to scrape each result.");
@@ -102,11 +113,14 @@ export class Search extends Resource {
       warn("pageOptions only apply in mode 'scrape'; a discover search does not open the result pages. Pass mode: 'scrape' to scrape each result.");
     }
 
-    const { formats, monitor, ...llm } = options || {};
+    const { formats, jsonOptions, monitor, ...llm } = options || {};
+    const checkedFormats = checkFormats(formats);
+    const checkedJson = checkJsonForCloud(this.client, checkedFormats, jsonOptions);
     const robot = await this.client.createSearchRobot({
       name,
       searchConfig: config,
-      ...(formats ? { formats: checkFormats(formats) } : {}),
+      ...(checkedFormats ? { formats: checkedFormats } : {}),
+      ...(checkedJson ? { jsonOptions: checkedJson } : {}),
       ...(monitor !== undefined ? { monitor } : {}),
       ...llm,
     });
@@ -127,7 +141,7 @@ export class Search extends Resource {
     }
     checkOptions(options, call);
     checkKeys(options, SEARCH_KEYS, call);
-    const { mode = 'discover', limit = 10, timeRange, country, lang, pageOptions, concurrency, formats, monitor, ...llm } = options;
+    const { mode = 'discover', limit = 10, timeRange, country, lang, pageOptions, concurrency, formats, jsonOptions, monitor, ...llm } = options;
     const searchConfig: SearchConfig = {
       query: query.trim(),
       mode,
@@ -138,6 +152,6 @@ export class Search extends Resource {
       ...(pageOptions !== undefined ? { pageOptions } : {}),
       ...(concurrency !== undefined ? { concurrency } : {}),
     };
-    return await this.create(robotName, searchConfig, { formats, monitor, ...llm });
+    return await this.create(robotName, searchConfig, { formats, jsonOptions, monitor, ...llm });
   }
 }

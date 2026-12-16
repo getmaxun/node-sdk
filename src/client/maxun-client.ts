@@ -39,6 +39,21 @@ import {
   WEBHOOK_EVENTS,
 } from '../types';
 import { isDocumentUrl, loadDocument, requireCloud, resolveConfig, warn } from '../utils';
+import { checkJsonOptions } from '../json-options';
+import { requirePdfCloud } from '../page-options';
+
+/** The 'json' format and PDF options are Maxun Cloud only. */
+function checkCloudFormats(
+  client: { isCloud: boolean },
+  formats: unknown,
+  jsonOptions: unknown,
+  pageOptions: unknown
+): void {
+  if ((Array.isArray(formats) && formats.includes('json')) || (jsonOptions !== undefined && jsonOptions !== null)) {
+    requireCloud(client, 'JSON format (formats: ["json"])');
+  }
+  requirePdfCloud(client, pageOptions as any);
+}
 import { RunResult } from '../robot/run-result';
 
 /**
@@ -85,6 +100,11 @@ export function checkSearchCloudOnly(client: { isCloud: boolean }, config: Recor
 function withOutputFormats<T extends Record<string, any>>(config: T, formats: string[] | undefined, discover = false): T {
   if (!formats || formats.length === 0 || discover || (config as any).outputFormats !== undefined) return config;
   return { ...config, outputFormats: formats };
+}
+
+/** Maxun Cloud reads the 'json' format's settings from the crawl or search config. */
+function withJsonOptions<T extends Record<string, any>>(config: T, jsonOptions: Record<string, any> | undefined): T {
+  return jsonOptions ? { ...config, jsonOptions } : config;
 }
 
 /** The SDK calls page options `pageOptions`; the server reads them as `scrapeOptions`. */
@@ -319,6 +339,7 @@ export class Client {
 
     const { monitor, robotType, ...publicMeta } = (workflowFile.meta || {}) as any;
     const type = robotType || publicMeta.type;
+    checkCloudFormats(this, publicMeta.formats, publicMeta.jsonOptions, publicMeta.scrapeOptions);
     const payload = {
       ...workflowFile,
       meta: {
@@ -416,7 +437,14 @@ export class Client {
       );
     }
     const payload: Record<string, any> = {};
-    if (options.formats && options.formats.length > 0) payload.formats = options.formats;
+    if (options.formats && options.formats.length > 0) {
+      if (options.formats.includes('json')) requireCloud(this, 'JSON format (formats: ["json"])');
+      payload.formats = options.formats;
+    }
+    if (options.jsonOptions !== undefined && options.jsonOptions !== null) {
+      requireCloud(this, 'JSON format (jsonOptions)');
+      payload.jsonOptions = checkJsonOptions(options.jsonOptions, 'jsonOptions');
+    }
     const prompt = options.smartQueries?.trim();
     if (options.documentUrl) {
       requireCloud(this, 'Running a document robot on a URL (documentUrl)');
@@ -689,13 +717,14 @@ export class Client {
     // Both servers default to markdown when no format is given, but Maxun Cloud
     // reads crawl formats only from crawlConfig.outputFormats, so always send them.
     const formats = options.formats && options.formats.length ? options.formats : ['markdown'];
+    checkCloudFormats(this, formats, options.jsonOptions, options.crawlConfig?.pageOptions);
     const body = await this.request<RobotData>({
       method: 'POST',
       url: '/crawl',
       data: {
         url,
         name: options.name,
-        crawlConfig: withOutputFormats(withScrapeOptions(options.crawlConfig), formats),
+        crawlConfig: withJsonOptions(withOutputFormats(withScrapeOptions(options.crawlConfig), formats), options.jsonOptions),
         formats,
         ...buildLlmPayload(options),
       },
@@ -714,6 +743,7 @@ export class Client {
    */
   async createSearchRobot(options: SearchOptions): Promise<RobotData> {
     checkSearchCloudOnly(this, options.searchConfig);
+    checkCloudFormats(this, options.formats, options.jsonOptions, options.searchConfig?.pageOptions);
     if (options.monitor) requireCloud(this, 'Search monitoring (monitor)');
     const discover = (options.searchConfig?.mode || 'discover') === 'discover';
     const formats = options.formats && options.formats.length ? options.formats : discover ? undefined : ['markdown'];
@@ -722,7 +752,7 @@ export class Client {
       url: '/search',
       data: {
         name: options.name,
-        searchConfig: withOutputFormats(withScrapeOptions(options.searchConfig), formats, discover),
+        searchConfig: withJsonOptions(withOutputFormats(withScrapeOptions(options.searchConfig), formats, discover), options.jsonOptions),
         ...(formats ? { formats } : {}),
         ...(options.monitor !== undefined ? { compareRuns: Boolean(options.monitor) } : {}),
         ...buildLlmPayload(options),
