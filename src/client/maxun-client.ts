@@ -37,6 +37,7 @@ import {
   DocumentFormat,
   DOCUMENT_FORMATS,
   WEBHOOK_EVENTS,
+  JobOptions,
 } from '../types';
 import { isDocumentUrl, loadDocument, requireCloud, resolveConfig, warn } from '../utils';
 import { RunResult } from '../robot/run-result';
@@ -317,7 +318,7 @@ export class Client {
     const httpAgent = new http.Agent({ keepAlive: false });
     const httpsAgent = new https.Agent({ keepAlive: false });
 
-    const { monitor, robotType, ...publicMeta } = (workflowFile.meta || {}) as any;
+    const { monitor, robotType, saveAsJob, ...publicMeta } = (workflowFile.meta || {}) as any;
     const type = robotType || publicMeta.type;
     const payload = {
       ...workflowFile,
@@ -326,6 +327,7 @@ export class Client {
         type,
         ...(monitor !== undefined ? { compareRuns: Boolean(monitor) } : {}),
       },
+      ...saveAsJobField(this, saveAsJob),
     };
 
     const body = await this.request<RobotData>({
@@ -553,6 +555,7 @@ export class Client {
     robotName?: string;
     monitor?: boolean;
     schema?: Record<string, any>;
+    saveAsJob?: boolean;
   }): Promise<any> {
     if (!options.prompt || !options.prompt.trim()) {
       throw new Error('prompt is required');
@@ -568,6 +571,7 @@ export class Client {
         ...(options.schema ? { schema: options.schema } : {}),
         ...buildLlmPayload(options),
         ...(options.monitor !== undefined ? { compareRuns: Boolean(options.monitor) } : {}),
+        ...saveAsJobField(this, options.saveAsJob),
       },
       timeout: 300000,
     });
@@ -587,7 +591,7 @@ export class Client {
   async createDocumentExtractRobot(
     file: string | Buffer,
     prompt: string,
-    options?: { robotName?: string; fileName?: string; schema?: Record<string, any> } & LlmOptions
+    options?: { robotName?: string; fileName?: string; schema?: Record<string, any> } & LlmOptions & JobOptions
   ): Promise<{ robot: RobotData; extractionSchema: Record<string, any> }> {
     if (!prompt || !prompt.trim()) throw new Error('prompt is required');
     if (isDocumentUrl(file)) requireCloud(this, 'Documents from a URL');
@@ -598,6 +602,7 @@ export class Client {
     if (options?.robotName) form.append('robotName', options.robotName);
     // Multipart fields are text, so the schema goes as JSON; the server parses it.
     if (options?.schema) form.append('schema', JSON.stringify(options.schema));
+    appendSaveAsJob(this, form, options?.saveAsJob);
     /**
      * Self-hosted Maxun requires these; Maxun Cloud manages its own model and
      * rejects them, so only explicitly supplied values are appended.
@@ -629,7 +634,7 @@ export class Client {
   async createDocumentParseRobot(
     file: string | Buffer,
     outputFormats?: DocumentFormat[],
-    options?: { robotName?: string; fileName?: string } & LlmOptions
+    options?: { robotName?: string; fileName?: string } & LlmOptions & JobOptions
   ): Promise<{ robot: RobotData }> {
     const formats = outputFormats || [];
     const invalid = formats.filter((f) => !DOCUMENT_FORMATS.includes(f));
@@ -641,6 +646,7 @@ export class Client {
     appendDocument(form, file, options?.fileName);
     if (options?.robotName) form.append('robotName', options.robotName);
     formats.forEach((f) => form.append('outputFormats[]', f));
+    appendSaveAsJob(this, form, options?.saveAsJob);
     Object.entries(buildLlmPayload(options || {})).forEach(([key, value]) => form.append(key, value));
 
     const body = await this.request({
@@ -683,6 +689,21 @@ export class Client {
   }
 
   /**
+   * Save a one-time run as a robot (Maxun Cloud), optionally under a new name.
+   * Saving a robot that is already saved returns it unchanged.
+   */
+  async saveRobotAsJob(robotId: string, name?: string): Promise<RobotData> {
+    requireCloud(this, 'Saving a one-time run (saveAsJob)');
+    const body = await this.request<RobotData>({
+      method: 'POST',
+      url: `/robots/${robotId}/save`,
+      data: name !== undefined ? { name } : {},
+    });
+    if (!body.data) throw new MaxunError('Failed to save the robot');
+    return body.data;
+  }
+
+  /**
    * Create a crawl robot to discover and scrape multiple pages
    */
   async createCrawlRobot(url: string, options: CrawlOptions): Promise<RobotData> {
@@ -698,6 +719,7 @@ export class Client {
         crawlConfig: withOutputFormats(withScrapeOptions(options.crawlConfig), formats),
         formats,
         ...buildLlmPayload(options),
+        ...saveAsJobField(this, options.saveAsJob),
       },
       timeout: 120000,
     });
@@ -726,6 +748,7 @@ export class Client {
         ...(formats ? { formats } : {}),
         ...(options.monitor !== undefined ? { compareRuns: Boolean(options.monitor) } : {}),
         ...buildLlmPayload(options),
+        ...saveAsJobField(this, options.saveAsJob),
       },
       timeout: 120000,
     });
@@ -736,6 +759,25 @@ export class Client {
 
     return body.data;
   }
+}
+
+/**
+ * `saveAsJob` for a create request. Left out unless given, so Maxun Cloud's default (a one-time
+ * run) applies. Self-hosted Maxun always saves robots: `true` is a no-op there, `false` is refused.
+ */
+export function saveAsJobField(client: { isCloud: boolean }, saveAsJob: unknown): { saveAsJob?: boolean } {
+  if (saveAsJob === undefined || saveAsJob === null) return {};
+  if (typeof saveAsJob !== 'boolean') throw new TypeError('saveAsJob must be true or false.');
+  if (!client.isCloud) {
+    if (!saveAsJob) requireCloud(client, 'One-time runs (saveAsJob: false)');
+    return {};
+  }
+  return { saveAsJob };
+}
+
+function appendSaveAsJob(client: { isCloud: boolean }, form: FormData, saveAsJob: unknown): void {
+  const field = saveAsJobField(client, saveAsJob);
+  if (field.saveAsJob !== undefined) form.append('saveAsJob', String(field.saveAsJob));
 }
 
 /** Add a document to a form: a URL as `documentUrl`, anything else uploaded as `file`. */

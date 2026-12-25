@@ -218,6 +218,14 @@ export abstract class WorkflowBuilder {
   }
 
   /**
+   * Maxun Cloud: save the robot to your robots list (default: a one-time run, see `JobOptions`).
+   */
+  saveAsJob(enabled: boolean = true): this {
+    this.meta.saveAsJob = enabled;
+    return this;
+  }
+
+  /**
    * Add a new step to the workflow
    */
   protected addStep(step: WhereWhatPair): void {

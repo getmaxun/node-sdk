@@ -5,12 +5,12 @@
 import { ExtractBuilder } from './builders/extract-builder';
 import { Robot } from './robot/robot';
 import { Resource } from './resource';
-import { JsonSchema, LlmOptions, RobotType } from './types';
+import { JobOptions, JsonSchema, LlmOptions, RobotType } from './types';
 import { checkName, checkUrl, looksLikeUrl } from './naming';
 import { checkKeys, checkOptions, checkSchema, PROMPT_KEYS } from './scrape';
 
 /** Options for `maxun.extract(name, url, { prompt })` or `maxun.extract(name, { prompt })`. */
-export interface ExtractPromptCallOptions extends LlmOptions {
+export interface ExtractPromptCallOptions extends LlmOptions, JobOptions {
   /** What to extract, in plain English. */
   prompt: string;
   /**
@@ -24,12 +24,12 @@ export interface ExtractPromptCallOptions extends LlmOptions {
 }
 
 /** Options for `maxun.extract(name, url, options)` without a prompt (a selector robot). */
-export interface ExtractBuilderCallOptions {
+export interface ExtractBuilderCallOptions extends JobOptions {
   /** Compare every run with the previous successful run. */
   monitor?: boolean;
 }
 
-export interface PromptExtractOptions extends LlmOptions {
+export interface PromptExtractOptions extends LlmOptions, JobOptions {
   /** What to extract, in plain English. */
   prompt: string;
   /** Page to extract from. If left out, Maxun searches the web for a suitable page. */
@@ -101,7 +101,7 @@ export class Extract extends Resource {
     const target = checkUrl(url, call, name);
     const robotName = checkName(name, call);
     checkOptions(options, call);
-    const { monitor, ...rest } = options as ExtractBuilderCallOptions & Record<string, unknown>;
+    const { monitor, saveAsJob, ...rest } = options as ExtractBuilderCallOptions & Record<string, unknown>;
     if (Object.keys(rest).length > 0) {
       throw new TypeError(
         `${call} got ${Object.keys(rest).join(', ')}; llm* settings go with { prompt }, a selector robot does not use an LLM.`
@@ -110,6 +110,7 @@ export class Extract extends Resource {
     const builder = this.create(robotName);
     builder.navigate(target);
     if (monitor !== undefined) builder.monitorChanges(monitor);
+    if (saveAsJob !== undefined) builder.saveAsJob(saveAsJob);
     return builder;
   }
 
@@ -126,8 +127,8 @@ export class Extract extends Resource {
     const target = url === undefined ? undefined : checkUrl(url, call);
     checkKeys(options, PROMPT_KEYS, call);
     if (!options.prompt || !options.prompt.trim()) throw new Error('prompt is required');
-    const { prompt, monitor, schema, ...llm } = options;
-    return await this.fromPrompt({ prompt: prompt.trim(), url: target, monitor, schema, ...llm, name: robotName });
+    const { prompt, monitor, schema, ...rest } = options;
+    return await this.fromPrompt({ prompt: prompt.trim(), url: target, monitor, schema, ...rest, name: robotName });
   }
 
   /**
@@ -142,6 +143,7 @@ export class Extract extends Resource {
     llmBaseUrl?: string;
     robotName?: string;
     monitor?: boolean;
+    saveAsJob?: boolean;
   }): Promise<Robot> {
     const { robotName, ...rest } = options;
     return await this.fromPrompt({ ...rest, name: robotName });

@@ -3,13 +3,13 @@
  * PDF, DOCX, XLSX, CSV, JPG and PNG.
  */
 
-import { DocumentFormat, JsonSchema, LlmOptions, RobotType } from './types';
+import { DocumentFormat, JobOptions, JsonSchema, LlmOptions, RobotType } from './types';
 import { Robot } from './robot/robot';
 import { Resource } from './resource';
 import { checkName } from './naming';
 import { checkSchema } from './scrape';
 
-export interface DocumentOptions extends LlmOptions {
+export interface DocumentOptions extends LlmOptions, JobOptions {
   /** File name, needed when `file` is a Buffer so the type can be detected (e.g. "invoice.pdf"). */
   fileName?: string;
 }

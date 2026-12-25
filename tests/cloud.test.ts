@@ -177,3 +177,52 @@ describe('Cloud response fields', () => {
     assert.deepEqual(server.last('POST /search').json.searchConfig.outputFormats, ['markdown']);
   });
 });
+
+describe('one-time runs (saveAsJob)', () => {
+  test('saveAsJob is sent only when given, on every create call', async () => {
+    server.on('POST /robots', { status: 201, body: { data: robotRecord('r1', 'scrape', { ephemeral: true }) } });
+    server.on('POST /crawl', { status: 201, body: { data: robotRecord('c1', 'crawl') } });
+    server.on('POST /search', { status: 201, body: { data: robotRecord('s1', 'search') } });
+    server.on('POST /extract/llm', { body: { data: { robotId: 'a1' } } });
+    server.on('GET /robots/a1', { body: { data: robotRecord('a1', 'extract') } });
+
+    const oneTime = await cloud.scrape('Home', 'https://e.com');
+    assert.ok(!('saveAsJob' in server.last('POST /robots').json), 'left out, so the Cloud default applies');
+    assert.ok(!('saveAsJob' in server.last('POST /robots').json.meta), 'never sent inside meta');
+    assert.equal(oneTime.isSaved, false);
+
+    await cloud.scrape('Home', 'https://e.com', { saveAsJob: true });
+    assert.equal(server.last('POST /robots').json.saveAsJob, true);
+    await cloud.crawl('Docs', 'https://e.com', { saveAsJob: true });
+    assert.equal(server.last('POST /crawl').json.saveAsJob, true);
+    await cloud.search('News', 'q', { saveAsJob: false });
+    assert.equal(server.last('POST /search').json.saveAsJob, false);
+    await cloud.extract('Agent', 'https://e.com', { prompt: 'Get every product name and price', saveAsJob: true });
+    assert.equal(server.last('POST /extract/llm').json.saveAsJob, true);
+    await cloud.extract('Builder', 'https://e.com', { saveAsJob: true }).captureText({ title: 'h1' });
+    assert.equal(server.last('POST /robots').json.saveAsJob, true);
+  });
+
+  test('robot.saveAsJob() saves a one-time run', async () => {
+    server.on('GET /robots/r1', { body: { data: robotRecord('r1', 'scrape', { ephemeral: true }) } });
+    server.on('POST /robots/r1/save', { body: { data: robotRecord('r1', 'scrape', { name: 'Kept' }) } });
+    const robot = await cloud.robots.get('r1');
+    assert.equal(robot.isSaved, false);
+    await robot.saveAsJob('Kept');
+    assert.deepEqual(server.last('POST /robots/r1/save').json, { name: 'Kept' });
+    assert.equal(robot.isSaved, true);
+    await robot.saveAsJob();
+    assert.equal(server.calls.filter((c) => c.path === '/robots/r1/save').length, 1, 'already saved: no request');
+  });
+
+  test('self-hosted Maxun always saves: true is a no-op, false is refused', async () => {
+    server.on('POST /robots', { status: 201, body: { data: robotRecord('r1', 'scrape') } });
+    await selfHosted.scrape('Home', 'https://e.com', { saveAsJob: true });
+    assert.ok(!('saveAsJob' in server.last('POST /robots').json));
+    await assert.rejects(() => selfHosted.scrape('Home', 'https://e.com', { saveAsJob: false }), isCloudOnly(/One-time runs/));
+  });
+
+  test('saveAsJob must be a boolean', async () => {
+    await assert.rejects(() => cloud.scrape('Home', 'https://e.com', { saveAsJob: 'yes' as any }), /saveAsJob must be true or false/);
+  });
+});

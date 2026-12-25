@@ -3,13 +3,13 @@
  */
 
 import { buildLlmPayload } from './client/maxun-client';
-import { Format, LlmOptions, RobotType, SCRAPE_FORMATS, ScrapePageOptions, WorkflowFile } from './types';
+import { Format, JobOptions, LlmOptions, RobotType, SCRAPE_FORMATS, ScrapePageOptions, WorkflowFile } from './types';
 import { checkPageOptions } from './page-options';
 import { Robot } from './robot/robot';
 import { Resource } from './resource';
 import { checkName, checkUrl } from './naming';
 
-export interface ScrapeOptions extends LlmOptions {
+export interface ScrapeOptions extends LlmOptions, JobOptions {
   /**
    * Output formats for scraping
    * - 'markdown': Page content in markdown format
@@ -58,14 +58,16 @@ export function checkKeys(options: object, allowed: string[], call: string): voi
 }
 
 const LLM_KEYS = ['llmProvider', 'llmModel', 'llmApiKey', 'llmBaseUrl'];
-export const SCRAPE_KEYS = ['formats', 'smartQueries', 'monitor', 'pageOptions', ...LLM_KEYS];
+/** Options every create call takes, alongside the llm* settings. */
+const COMMON_KEYS = ['saveAsJob', ...LLM_KEYS];
+export const SCRAPE_KEYS = ['formats', 'smartQueries', 'monitor', 'pageOptions', ...COMMON_KEYS];
 export const CRAWL_KEYS = [
   'mode', 'limit', 'maxDepth', 'includePaths', 'excludePaths', 'useSitemap', 'followLinks',
   'respectRobots', 'formats', 'monitor', 'pageOptions', 'allowExternalLinks', 'ignoreQueryParameters',
-  'concurrency', ...LLM_KEYS,
+  'concurrency', ...COMMON_KEYS,
 ];
-export const SEARCH_KEYS = ['mode', 'limit', 'timeRange', 'country', 'lang', 'formats', 'pageOptions', 'concurrency', 'monitor', ...LLM_KEYS];
-export const PROMPT_KEYS = ['prompt', 'monitor', 'schema', ...LLM_KEYS];
+export const SEARCH_KEYS = ['mode', 'limit', 'timeRange', 'country', 'lang', 'formats', 'pageOptions', 'concurrency', 'monitor', ...COMMON_KEYS];
+export const PROMPT_KEYS = ['prompt', 'monitor', 'schema', ...COMMON_KEYS];
 
 /**
  * Check `concurrency`: a whole number of at least 1. The server lowers values
@@ -106,10 +108,11 @@ export class Scrape extends Resource {
   /**
    * Create a scrape robot. Run it with `await robot.run()`.
    *
-   * @param name - Robot name. Creating again with the same name and settings
-   *   returns the existing robot; different settings raise ConflictError.
+   * @param name - Robot name. Creating a saved robot again with the same name and settings
+   *   returns the existing robot; different settings raise ConflictError. One-time runs
+   *   (the Maxun Cloud default, see `saveAsJob`) are always new.
    * @param url - Page to scrape
-   * @param options - formats, smartQueries, monitor, pageOptions and (self-hosted only) llm* settings
+   * @param options - formats, smartQueries, monitor, pageOptions, saveAsJob and (self-hosted only) llm* settings
    */
   async create(name: string, url: string, options?: ScrapeOptions): Promise<Robot> {
     if (!url) {
@@ -127,6 +130,7 @@ export class Scrape extends Resource {
         ...(options?.monitor !== undefined ? { monitor: options.monitor } : {}),
         ...(smartQueries ? { promptInstructions: smartQueries } : {}),
         ...(scrapeOptions ? { scrapeOptions } : {}),
+        ...(options?.saveAsJob !== undefined ? { saveAsJob: options.saveAsJob } : {}),
         ...buildLlmPayload(options || {}),
       } as any,
       workflow: [],

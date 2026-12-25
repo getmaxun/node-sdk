@@ -2,13 +2,13 @@
  * Crawl - visit many pages of a site, starting from one URL, and scrape each one.
  */
 
-import { CrawlConfig, DEFAULT_CRAWL_CONFIG, Format, LlmOptions, RobotType } from './types';
+import { CrawlConfig, DEFAULT_CRAWL_CONFIG, Format, JobOptions, LlmOptions, RobotType } from './types';
 import { Robot } from './robot/robot';
 import { Resource } from './resource';
 import { checkConcurrency, checkFormats, checkKeys, checkOptions, checkPageOptions, CRAWL_KEYS } from './scrape';
 import { checkName, checkUrl } from './naming';
 
-export interface CrawlCreateOptions extends LlmOptions {
+export interface CrawlCreateOptions extends LlmOptions, JobOptions {
   /** What to capture from each page. Defaults to ['markdown']. */
   formats?: Format[];
   /** Compare every run with the previous successful run. */
@@ -77,7 +77,7 @@ export class Crawl extends Resource {
     const robotName = checkName(name, call);
     checkOptions(options, call);
     checkKeys(options, CRAWL_KEYS, call);
-    const { formats, monitor, llmProvider, llmModel, llmApiKey, llmBaseUrl, ...configInput } = options;
+    const { formats, monitor, saveAsJob, llmProvider, llmModel, llmApiKey, llmBaseUrl, ...configInput } = options;
     checkFormats(formats);
     checkPageOptions(configInput.pageOptions, 'pageOptions');
     const crawlConfig: CrawlConfig = { ...DEFAULT_CRAWL_CONFIG };
@@ -87,6 +87,7 @@ export class Crawl extends Resource {
     return await this.create(robotName, target, crawlConfig, {
       formats,
       monitor,
+      saveAsJob,
       llmProvider,
       llmModel,
       llmApiKey,

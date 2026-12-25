@@ -76,6 +76,14 @@ export class Robot {
     return [...(this.robotData.recording_meta?.formats || this.robotData.recording?.outputFormats || [])];
   }
 
+  /**
+   * False for a Maxun Cloud one-time run (created without `saveAsJob: true`) until
+   * `saveAsJob()` is called. Always true on self-hosted Maxun.
+   */
+  get isSaved(): boolean {
+    return !this.robotData.recording_meta?.ephemeral;
+  }
+
   /** True if each run is compared with the previous successful run. */
   get isMonitoring(): boolean {
     return Boolean(this.robotData.recording_meta?.compareRuns);
@@ -349,6 +357,15 @@ export class Robot {
       checkPageOptions(updates.meta.scrapeOptions, 'meta.scrapeOptions', { allowMobile: true });
     }
     this.robotData = await this.client.updateRobot(this.id, payload as any);
+  }
+
+  /**
+   * Save a one-time run to your robots list (Maxun Cloud), optionally under a new name,
+   * so it can be listed, scheduled and run again later. Does nothing if it is already saved.
+   */
+  async saveAsJob(name?: string): Promise<void> {
+    if (this.isSaved && name === undefined) return;
+    this.robotData = await this.client.saveRobotAsJob(this.id, name);
   }
 
   /** Rename the robot. */

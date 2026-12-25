@@ -183,6 +183,16 @@ export interface ExtractionNotice {
  * LLM settings. Self-hosted Maxun only: Maxun Cloud manages its own model and
  * rejects requests that set any of these.
  */
+/**
+ * Maxun Cloud: whether the robot is saved to your robots list. By default (`false`) a new robot is
+ * a one-time run: you can run and read it by id, but it isn't listed, doesn't count toward your
+ * robot limit and can't be scheduled until you call `robot.saveAsJob()`. Self-hosted Maxun always
+ * saves robots, so only `true` (or leaving it out) is accepted there.
+ */
+export interface JobOptions {
+  saveAsJob?: boolean;
+}
+
 export interface LlmOptions {
   llmProvider?: LLMProvider;
   llmModel?: string;
@@ -203,6 +213,10 @@ export interface RobotMeta extends LlmOptions {
   promptInstructions?: string;
   monitor?: boolean;
   compareRuns?: boolean;
+  /** Sent as the top-level `saveAsJob` on create (see `JobOptions`); never stored. */
+  saveAsJob?: boolean;
+  /** Maxun Cloud: true on a one-time run that hasn't been saved yet. */
+  ephemeral?: boolean;
   /** Scrape robots: page options (see `ScrapePageOptions`). null clears them on update. */
   scrapeOptions?: ScrapePageOptions | null;
   [key: string]: any;
@@ -637,7 +651,7 @@ export const DEFAULT_CRAWL_CONFIG: Required<Omit<CrawlConfig, 'includePaths' | '
   followLinks: true,
 };
 
-export interface CrawlOptions extends LlmOptions {
+export interface CrawlOptions extends LlmOptions, JobOptions {
   name?: string;
   crawlConfig: CrawlConfig;
   formats?: Format[];
@@ -683,7 +697,7 @@ export interface SearchConfig {
   concurrency?: number;
 }
 
-export interface SearchOptions extends LlmOptions {
+export interface SearchOptions extends LlmOptions, JobOptions {
   name?: string;
   searchConfig: SearchConfig;
   formats?: Format[];

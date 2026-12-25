@@ -2,14 +2,14 @@
  * Search - search the web (DuckDuckGo) and optionally scrape every result.
  */
 
-import { Format, LlmOptions, PageOptions, RobotType, SearchConfig, SearchMode, SearchTimeRange } from './types';
+import { Format, JobOptions, LlmOptions, PageOptions, RobotType, SearchConfig, SearchMode, SearchTimeRange } from './types';
 import { Robot } from './robot/robot';
 import { Resource } from './resource';
 import { checkConcurrency, checkFormats, checkKeys, checkOptions, checkPageOptions, SEARCH_KEYS } from './scrape';
 import { checkName } from './naming';
 import { warn } from './utils';
 
-export interface SearchCreateOptions extends LlmOptions {
+export interface SearchCreateOptions extends LlmOptions, JobOptions {
   /** What to capture from each result in scrape mode. Defaults to ['markdown']. */
   formats?: Format[];
   /**
