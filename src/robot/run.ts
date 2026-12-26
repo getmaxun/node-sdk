@@ -59,6 +59,7 @@ export function resultFromRun(raw: RunData, monitored?: boolean): RunResult {
       markdown: content('markdown'),
       html: content('html'),
       rawHtml: content('rawHtml'),
+      ...(Array.isArray(scrape.network) ? { network: scrape.network } : {}),
       summary: content('summary'),
       promptResult: firstContent(output.promptResult) ?? null,
       links: links.map((link) => (link && typeof link === 'object' && 'url' in link ? link.url : link)),

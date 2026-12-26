@@ -2,7 +2,7 @@
  * Search - search the web (DuckDuckGo) and optionally scrape every result.
  */
 
-import { Format, LlmOptions, PageOptions, RobotType, SearchConfig, SearchMode, SearchTimeRange } from './types';
+import { Format, LlmOptions, PageOptions, RobotType, SearchConfig, SearchMode, SearchTimeRange, PAGE_FORMATS } from './types';
 import { Robot } from './robot/robot';
 import { Resource } from './resource';
 import { checkConcurrency, checkFormats, checkKeys, checkOptions, checkPageOptions, SEARCH_KEYS } from './scrape';
@@ -106,7 +106,7 @@ export class Search extends Resource {
     const robot = await this.client.createSearchRobot({
       name,
       searchConfig: config,
-      ...(formats ? { formats: checkFormats(formats) } : {}),
+      ...(formats ? { formats: checkFormats(formats, PAGE_FORMATS) } : {}),
       ...(monitor !== undefined ? { monitor } : {}),
       ...llm,
     });
