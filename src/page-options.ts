@@ -3,7 +3,7 @@
  * mirroring the server's limits so mistakes fail before any request is made.
  */
 
-import { PAGE_OPTION_KEYS, PAGE_OPTION_LIMITS, PageOptions, SCRAPE_PAGE_OPTION_KEYS } from './types';
+import { PAGE_OPTION_KEYS, PAGE_OPTION_LIMITS, PageOptions, SCRAPE_PAGE_OPTION_KEYS, ScrapePageOptions } from './types';
 
 const DISALLOWED_HEADERS = ['host', 'content-length', 'cookie'];
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -24,7 +24,7 @@ function checkSelectorList(value: unknown, field: string): void {
 
 /**
  * Check page options against the server's limits before sending them.
- * `mobile` is only allowed for scrape robots (`allowMobile`). Throws a
+ * `mobile` and `networkUrls` are only allowed for scrape robots (`allowMobile`). Throws a
  * TypeError naming the bad field. Returns the options (undefined when empty).
  */
 export function checkPageOptions<T extends PageOptions>(
@@ -39,7 +39,8 @@ export function checkPageOptions<T extends PageOptions>(
   const allowed: string[] = allowMobile ? SCRAPE_PAGE_OPTION_KEYS : PAGE_OPTION_KEYS;
   const unknown = Object.keys(options).filter((key) => !allowed.includes(key));
   if (unknown.length > 0) {
-    const hint = !allowMobile && unknown.includes('mobile') ? ' (mobile is only available for scrape robots)' : '';
+    const scrapeOnly = allowMobile ? [] : unknown.filter((key) => (SCRAPE_PAGE_OPTION_KEYS as string[]).includes(key));
+    const hint = scrapeOnly.length ? ` (${scrapeOnly.join(' and ')} ${scrapeOnly.length > 1 ? 'are' : 'is'} only available for scrape robots)` : '';
     throw new TypeError(
       `${field} got unknown option${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}${hint}. Allowed: ${allowed.join(', ')}.`
     );
@@ -61,6 +62,15 @@ export function checkPageOptions<T extends PageOptions>(
   }
   if (o.includeTags !== undefined) checkSelectorList(o.includeTags, `${field}.includeTags`);
   if (o.excludeTags !== undefined) checkSelectorList(o.excludeTags, `${field}.excludeTags`);
+
+  if (o.networkUrls !== undefined) {
+    if (!Array.isArray(o.networkUrls)) throw new TypeError(`${field}.networkUrls must be an array of URL patterns, e.g. ['*/api/products*'].`);
+    if (o.networkUrls.length > L.networkUrlsMax) throw new TypeError(`${field}.networkUrls accepts at most ${L.networkUrlsMax} URL patterns.`);
+    o.networkUrls.forEach((pattern: any, i: number) => {
+      if (typeof pattern !== 'string' || !pattern.trim()) throw new TypeError(`${field}.networkUrls[${i}] must be a non-empty string.`);
+      if (pattern.length > L.networkUrlMaxLength) throw new TypeError(`${field}.networkUrls[${i}] must be at most ${L.networkUrlMaxLength} characters.`);
+    });
+  }
 
   if (o.headers !== undefined) {
     if (!isPlainObject(o.headers)) throw new TypeError(`${field}.headers must be an object of header names to string values.`);
@@ -98,4 +108,16 @@ export function checkPageOptions<T extends PageOptions>(
   }
 
   return Object.keys(options).some((key) => o[key] !== undefined) ? options : undefined;
+}
+
+/** The 'network' format and `pageOptions.networkUrls` only work together. */
+export function checkNetworkOptions(formats: string[] | undefined, options: ScrapePageOptions | undefined): void {
+  const wantsNetwork = (formats || []).includes('network');
+  const hasPatterns = Boolean(options?.networkUrls?.length);
+  if (wantsNetwork && !hasPatterns) {
+    throw new TypeError("The 'network' format needs pageOptions.networkUrls, e.g. ['*/api/products*'].");
+  }
+  if (!wantsNetwork && hasPatterns) {
+    throw new TypeError("pageOptions.networkUrls only applies with 'network' in formats.");
+  }
 }

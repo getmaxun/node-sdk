@@ -4,7 +4,8 @@
 
 import { buildLlmPayload } from './client/maxun-client';
 import { Format, LlmOptions, RobotType, SCRAPE_FORMATS, ScrapePageOptions, WorkflowFile } from './types';
-import { checkPageOptions } from './page-options';
+import { checkNetworkOptions, checkPageOptions } from './page-options';
+import { requireCloud } from './utils';
 import { Robot } from './robot/robot';
 import { Resource } from './resource';
 import { checkName, checkUrl } from './naming';
@@ -20,6 +21,8 @@ export interface ScrapeOptions extends LlmOptions {
    * - 'summary': AI-generated summary of the page content
    * - 'screenshot-visible': Screenshot of visible viewport
    * - 'screenshot-fullpage': Full page screenshot
+   * - 'network': Responses the page loaded from URLs matching `pageOptions.networkUrls`,
+   *   e.g. the JSON APIs behind it (Maxun Cloud only)
    *
    * Default: ['markdown']
    */
@@ -34,7 +37,7 @@ export interface ScrapeOptions extends LlmOptions {
   monitor?: boolean;
   /**
    * How the page is loaded and cleaned: waits, timeout, include/exclude
-   * selectors, headers, cookies, mobile, ad blocking. Sent as `meta.scrapeOptions`.
+   * selectors, headers, cookies, mobile, ad blocking, network URL patterns. Sent as `meta.scrapeOptions`.
    */
   pageOptions?: ScrapePageOptions;
 }
@@ -118,12 +121,15 @@ export class Scrape extends Resource {
 
     const smartQueries = options?.smartQueries?.trim();
     const scrapeOptions = checkPageOptions(options?.pageOptions, 'pageOptions', { allowMobile: true });
+    const formats = checkFormats(options?.formats) || ['markdown'];
+    checkNetworkOptions(formats, scrapeOptions);
+    if (formats.includes('network')) requireCloud(this.client, 'Network responses (the network format)');
     const workflowFile: WorkflowFile = {
       meta: {
         name,
         type: 'scrape',
         url,
-        formats: checkFormats(options?.formats) || ['markdown'],
+        formats,
         ...(options?.monitor !== undefined ? { monitor: options.monitor } : {}),
         ...(smartQueries ? { promptInstructions: smartQueries } : {}),
         ...(scrapeOptions ? { scrapeOptions } : {}),

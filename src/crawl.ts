@@ -2,7 +2,7 @@
  * Crawl - visit many pages of a site, starting from one URL, and scrape each one.
  */
 
-import { CrawlConfig, DEFAULT_CRAWL_CONFIG, Format, LlmOptions, RobotType } from './types';
+import { CrawlConfig, DEFAULT_CRAWL_CONFIG, Format, LlmOptions, RobotType, PAGE_FORMATS } from './types';
 import { Robot } from './robot/robot';
 import { Resource } from './resource';
 import { checkConcurrency, checkFormats, checkKeys, checkOptions, checkPageOptions, CRAWL_KEYS } from './scrape';
@@ -51,7 +51,7 @@ export class Crawl extends Resource {
     const robot = await this.client.createCrawlRobot(url, {
       name,
       crawlConfig: config,
-      ...(formats ? { formats: checkFormats(formats) } : {}),
+      ...(formats ? { formats: checkFormats(formats, PAGE_FORMATS) } : {}),
       ...llm,
     });
 
@@ -78,7 +78,7 @@ export class Crawl extends Resource {
     checkOptions(options, call);
     checkKeys(options, CRAWL_KEYS, call);
     const { formats, monitor, llmProvider, llmModel, llmApiKey, llmBaseUrl, ...configInput } = options;
-    checkFormats(formats);
+    checkFormats(formats, PAGE_FORMATS);
     checkPageOptions(configInput.pageOptions, 'pageOptions');
     const crawlConfig: CrawlConfig = { ...DEFAULT_CRAWL_CONFIG };
     for (const [key, value] of Object.entries(configInput)) {

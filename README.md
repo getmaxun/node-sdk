@@ -88,7 +88,7 @@ The name is required. It is how the robot appears in the Maxun dashboard. Unknow
 
 ```javascript
 const robot = await maxun.scrape('Pricing', 'https://example.com/pricing', {
-  formats: ['markdown', 'rawHtml'],   // also: html, text, links, summary, screenshot-visible, screenshot-fullpage
+  formats: ['markdown', 'rawHtml'],   // also: html, text, links, summary, screenshot-visible, screenshot-fullpage, network
   pageOptions: {
     onlyMainContent: false,           // keep headers, navs and footers (default true)
     waitFor: 2000,                    // extra ms to wait after the page is ready
@@ -109,6 +109,27 @@ console.log(result.markdown, result.rawHtml);
 `html` is cleaned HTML; `rawHtml` is the page's full HTML without any cleaning. Change a scrape robot's page options later with `robot.update({ pageOptions: {...} })` (`null` clears them).
 
 Page options are checked before anything is sent, against the server's limits: `waitFor` 0-60000 ms, `timeout` 1000-120000 ms, at most 50 `includeTags`/`excludeTags` of up to 500 characters each, at most 50 `headers` (values up to 4096 characters; `Host`, `Content-Length` and `Cookie` are not allowed, use `cookies`), at most 100 `cookies`. Unknown keys throw a `TypeError`.
+
+### Network responses (Maxun Cloud)
+
+Many pages load their data from a JSON API. The `network` format returns those responses directly, so there is no HTML to parse:
+
+```javascript
+const robot = await maxun.scrape('Products', 'https://example.com/products', {
+  formats: ['network'],
+  pageOptions: { networkUrls: ['*/api/products*'] },
+});
+const result = await robot.run();
+for (const { url, status, contentType, body, encoding } of result.network) {
+  if (encoding === 'utf8' && contentType?.includes('json')) console.log(url, status, JSON.parse(body));
+}
+```
+
+- `*` matches any characters. A pattern without `*` must equal the full URL, so start with `https://` or `*`. Matching is case-sensitive; 1 to 10 patterns.
+- Text bodies come back as is, everything else base64-encoded (`encoding` says which).
+- At most 20 responses, 2 MiB per body and 8 MiB in total. Anything left out is reported in `notices`.
+- An empty list means the page loaded nothing that matched. If the data arrives late, set `waitFor` or `waitForSelector`.
+- Scrape robots only; crawl and search robots reject it.
 
 ## Crawl
 
@@ -190,6 +211,7 @@ Everything else in this README works on both Maxun Cloud and self-hosted Maxun (
 
 | Feature | SDK |
 |---|---|
+| Network responses | `maxun.scrape(name, url, { formats: ['network'], pageOptions: { networkUrls } })` |
 | Search country and language filters | `maxun.search(name, query, { country, lang })` |
 | Search concurrency | `maxun.search(name, query, { mode: 'scrape', concurrency })` |
 | Search monitoring | `maxun.search(name, query, { monitor: true })`, `robot.setMonitoring()` on a search robot |

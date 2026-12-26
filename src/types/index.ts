@@ -8,7 +8,7 @@
 
 export type RobotType = 'extract' | 'scrape' | 'crawl' | 'search' | 'doc-extract' | 'doc-parse';
 export type RobotMode = 'normal' | 'bulk';
-export type Format = 'markdown' | 'html' | 'rawHtml' | 'text' | 'links' | 'summary' | 'screenshot-visible' | 'screenshot-fullpage';
+export type Format = 'markdown' | 'html' | 'rawHtml' | 'text' | 'links' | 'summary' | 'screenshot-visible' | 'screenshot-fullpage' | 'network';
 export type DocumentFormat = 'markdown' | 'html' | 'links' | 'summary';
 export type RunStatus = 'running' | 'queued' | 'success' | 'failed' | 'aborting' | 'aborted';
 export type TimeUnit = 'MINUTES' | 'HOURS' | 'DAYS' | 'WEEKS' | 'MONTHS';
@@ -18,8 +18,10 @@ export type WebhookEvent = 'run_completed' | 'run_failed';
 export type PaginationType = 'scrollDown' | 'scrollUp' | 'clickNext' | 'clickLoadMore' | 'none';
 
 export const SCRAPE_FORMATS: Format[] = [
-  'markdown', 'html', 'rawHtml', 'text', 'links', 'summary', 'screenshot-visible', 'screenshot-fullpage',
+  'markdown', 'html', 'rawHtml', 'text', 'links', 'summary', 'screenshot-visible', 'screenshot-fullpage', 'network',
 ];
+/** Formats for crawl and search pages: `network` is only available for scrape robots. */
+export const PAGE_FORMATS: Format[] = SCRAPE_FORMATS.filter((format) => format !== 'network');
 export const DOCUMENT_FORMATS: DocumentFormat[] = ['markdown', 'html', 'links', 'summary'];
 export const WEBHOOK_EVENTS: WebhookEvent[] = ['run_completed', 'run_failed'];
 /** Maxun Cloud. Self-hosted users set `baseUrl` or MAXUN_BASE_URL. */
@@ -77,6 +79,22 @@ export interface PageOptions {
 export interface ScrapePageOptions extends PageOptions {
   /** Load the page with a mobile viewport (390x844) and a mobile user agent. */
   mobile?: boolean;
+  /**
+   * Maxun Cloud, required with the 'network' format: 1 to 10 URL patterns of
+   * the responses to return. `*` matches any characters; a pattern without `*`
+   * must equal the full URL. Case-sensitive.
+   */
+  networkUrls?: string[];
+}
+
+/** A response the page loaded, as the 'network' format returns it. */
+export interface NetworkResponse {
+  url: string;
+  status: number;
+  contentType: string | null;
+  /** The body: text as is, anything else base64-encoded (see `encoding`). */
+  body: string;
+  encoding: 'utf8' | 'base64';
 }
 
 /** Keys allowed in `PageOptions` (crawl and search). */
@@ -85,7 +103,7 @@ export const PAGE_OPTION_KEYS: Array<keyof PageOptions> = [
   'headers', 'cookies', 'blockAds',
 ];
 /** Keys allowed in `ScrapePageOptions` (scrape). */
-export const SCRAPE_PAGE_OPTION_KEYS: Array<keyof ScrapePageOptions> = [...PAGE_OPTION_KEYS, 'mobile'];
+export const SCRAPE_PAGE_OPTION_KEYS: Array<keyof ScrapePageOptions> = [...PAGE_OPTION_KEYS, 'mobile', 'networkUrls'];
 
 /** Server-side limits for page options. */
 export const PAGE_OPTION_LIMITS = {
@@ -97,6 +115,8 @@ export const PAGE_OPTION_LIMITS = {
   headersMax: 50,
   headerValueMaxLength: 4096,
   cookiesMax: 100,
+  networkUrlsMax: 10,
+  networkUrlMaxLength: 2048,
 };
 
 /** Why an extraction stopped. */
@@ -378,6 +398,8 @@ export interface RunResultData {
     html?: string;
     /** Scrape robots with the 'rawHtml' format: the page HTML without any cleaning. */
     rawHtml?: string;
+    /** Maxun Cloud, scrape robots with the 'network' format: the matching responses the page loaded. */
+    network?: NetworkResponse[] | null;
     links?: string[];
     summary?: string;
     promptResult?: string | null;

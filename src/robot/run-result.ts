@@ -4,7 +4,7 @@
 
 import { inspect } from 'util';
 import { changedPagesFrom } from './monitoring';
-import { ChangedPages, CrawlPageChange, ExtractionNotice, PageMetadata, RunError, RunErrorCode, RunResultData, RunStatus } from '../types';
+import { ChangedPages, CrawlPageChange, ExtractionNotice, NetworkResponse, PageMetadata, RunError, RunErrorCode, RunResultData, RunStatus } from '../types';
 
 type DataKey = keyof RunResultData['data'];
 
@@ -62,7 +62,8 @@ export interface RunResultOptions {
  * was exhausted for a reason other than your own limit; `notices` says why
  * each one stopped. Both are shown only when the server reported notices, and
  * are always safe to read (`false` and `[]` otherwise). `rawHtml` holds the
- * uncleaned page HTML for scrape robots with the 'rawHtml' format.
+ * uncleaned page HTML for scrape robots with the 'rawHtml' format, `network`
+ * the responses captured by the 'network' format (Maxun Cloud).
  * `metadata` holds the page's status code, final URL, title, description and
  * language (scrape robots), and `error` / `errorCode` say why a stored run
  * failed.
@@ -84,6 +85,8 @@ export class RunResult {
     for (const [key, source] of RESULT_FIELDS) {
       if (hasValue(copy.data[source])) show(key, copy.data[source]);
     }
+    // An empty list is a result too: the page loaded nothing that matched.
+    if (Array.isArray(copy.data.network)) show('network', copy.data.network);
     if (hasValue(copy.screenshots)) show('screenshots', copy.screenshots);
 
     const monitored =
@@ -117,6 +120,11 @@ export class RunResult {
   /** Scrape robots with the 'rawHtml' format: the page HTML without any cleaning. */
   get rawHtml(): string | undefined {
     return this.raw.data.rawHtml;
+  }
+
+  /** Scrape robots with the 'network' format (Maxun Cloud): the matching responses the page loaded. */
+  get network(): NetworkResponse[] {
+    return this.raw.data.network || [];
   }
 
   get text(): string | undefined {
