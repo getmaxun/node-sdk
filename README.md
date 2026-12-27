@@ -129,6 +129,7 @@ for (const { url, status, contentType, body, encoding } of result.network) {
 - Text bodies come back as is, everything else base64-encoded (`encoding` says which).
 - At most 20 responses, 2 MiB per body and 8 MiB in total. Anything left out is reported in `notices`.
 - An empty list means the page loaded nothing that matched. If the data arrives late, set `waitFor` or `waitForSelector`.
+- Costs 1 extra credit per page, also when nothing matched.
 - Scrape robots only; crawl and search robots reject it.
 
 ## Crawl
