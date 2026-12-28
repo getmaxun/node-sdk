@@ -24,7 +24,7 @@ function checkSelectorList(value: unknown, field: string): void {
 
 /**
  * Check page options against the server's limits before sending them.
- * `mobile` and `networkUrls` are only allowed for scrape robots (`allowMobile`). Throws a
+ * `mobile` and the network options are only allowed for scrape robots (`allowMobile`). Throws a
  * TypeError naming the bad field. Returns the options (undefined when empty).
  */
 export function checkPageOptions<T extends PageOptions>(
@@ -63,6 +63,9 @@ export function checkPageOptions<T extends PageOptions>(
   if (o.includeTags !== undefined) checkSelectorList(o.includeTags, `${field}.includeTags`);
   if (o.excludeTags !== undefined) checkSelectorList(o.excludeTags, `${field}.excludeTags`);
 
+  if (o.networkScrolls !== undefined && (!Number.isInteger(o.networkScrolls) || o.networkScrolls < 0 || o.networkScrolls > L.networkScrollsMax)) {
+    throw new TypeError(`${field}.networkScrolls must be a whole number between 0 and ${L.networkScrollsMax}.`);
+  }
   if (o.networkUrls !== undefined) {
     if (!Array.isArray(o.networkUrls)) throw new TypeError(`${field}.networkUrls must be an array of URL patterns, e.g. ['*/api/products*'].`);
     if (o.networkUrls.length > L.networkUrlsMax) throw new TypeError(`${field}.networkUrls accepts at most ${L.networkUrlsMax} URL patterns.`);
@@ -110,11 +113,9 @@ export function checkPageOptions<T extends PageOptions>(
   return Object.keys(options).some((key) => o[key] !== undefined) ? options : undefined;
 }
 
-/** `pageOptions.networkUrls` only applies to the 'network' format. */
+/** `networkUrls` and `networkScrolls` only apply to the 'network' format. */
 export function checkNetworkOptions(formats: string[] | undefined, options: ScrapePageOptions | undefined): void {
-  const wantsNetwork = (formats || []).includes('network');
-  const hasPatterns = Boolean(options?.networkUrls?.length);
-  if (!wantsNetwork && hasPatterns) {
-    throw new TypeError("pageOptions.networkUrls only applies with 'network' in formats.");
-  }
+  if ((formats || []).includes('network')) return;
+  const unused = options?.networkUrls?.length ? 'networkUrls' : options?.networkScrolls ? 'networkScrolls' : null;
+  if (unused) throw new TypeError(`pageOptions.${unused} only applies with 'network' in formats.`);
 }

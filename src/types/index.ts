@@ -85,6 +85,11 @@ export interface ScrapePageOptions extends PageOptions {
    * must equal the full URL. Case-sensitive.
    */
   networkUrls?: string[];
+  /**
+   * Maxun Cloud, for the 'network' format: scroll to the end of the page up to
+   * this many times (0-50), so an infinite feed loads more. 1 extra credit per page.
+   */
+  networkScrolls?: number;
 }
 
 /** A response the page loaded, as the 'network' format returns it. */
@@ -103,7 +108,7 @@ export const PAGE_OPTION_KEYS: Array<keyof PageOptions> = [
   'headers', 'cookies', 'blockAds',
 ];
 /** Keys allowed in `ScrapePageOptions` (scrape). */
-export const SCRAPE_PAGE_OPTION_KEYS: Array<keyof ScrapePageOptions> = [...PAGE_OPTION_KEYS, 'mobile', 'networkUrls'];
+export const SCRAPE_PAGE_OPTION_KEYS: Array<keyof ScrapePageOptions> = [...PAGE_OPTION_KEYS, 'mobile', 'networkUrls', 'networkScrolls'];
 
 /** Server-side limits for page options. */
 export const PAGE_OPTION_LIMITS = {
@@ -116,6 +121,7 @@ export const PAGE_OPTION_LIMITS = {
   headerValueMaxLength: 4096,
   cookiesMax: 100,
   networkUrlsMax: 10,
+  networkScrollsMax: 50,
   networkUrlMaxLength: 2048,
 };
 

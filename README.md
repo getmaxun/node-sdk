@@ -126,6 +126,7 @@ for (const { url, status, contentType, body, encoding } of result.network) {
 
 - Data requests (XHR/fetch calls answered with JSON, XML, CSV or text) are found automatically; known ads and analytics are left out.
 - To pick responses yourself, pass `pageOptions: { networkUrls: ['*/api/products*'] }`. `*` matches any characters. A pattern without `*` must equal the full URL, so start with `https://` or `*`. Matching is case-sensitive; 1 to 10 patterns.
+- For feeds that load more as you scroll, `pageOptions: { networkScrolls: 5 }` scrolls to the end of the page up to 5 times (at most 50). It stops at the end of the feed, at 20 responses or after 60 seconds, and costs 1 more credit per page, however many scrolls.
 - Text bodies come back as is, everything else base64-encoded (`encoding` says which).
 - At most 20 responses, 2 MiB per body and 8 MiB in total. Anything left out is reported in `notices`.
 - An empty list means nothing was captured, for example because the page has its data in the HTML. If the data arrives late, set `waitFor` or `waitForSelector`.

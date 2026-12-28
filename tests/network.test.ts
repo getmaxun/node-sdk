@@ -20,10 +20,10 @@ const scrape = (formats: any, pageOptions?: any) => maxun.scrape('Shop', 'https:
 
 test('formats and networkUrls are sent to the server', async () => {
   server.on('POST /robots', { status: 201, body: { data: robotRecord() } });
-  await scrape(['markdown', 'network'], { networkUrls: ['*/api/*'], waitFor: 500 });
+  await scrape(['markdown', 'network'], { networkUrls: ['*/api/*'], networkScrolls: 3, waitFor: 500 });
   const { meta } = server.last('POST /robots').json;
   assert.deepEqual(meta.formats, ['markdown', 'network']);
-  assert.deepEqual(meta.scrapeOptions, { networkUrls: ['*/api/*'], waitFor: 500 });
+  assert.deepEqual(meta.scrapeOptions, { networkUrls: ['*/api/*'], networkScrolls: 3, waitFor: 500 });
 });
 
 test('networkUrls is optional', async () => {
@@ -36,6 +36,8 @@ test('networkUrls is optional', async () => {
 
 test('mistakes fail before any request', async () => {
   await assert.rejects(scrape(['markdown'], { networkUrls: ['*'] }), /only applies with 'network'/);
+  await assert.rejects(scrape(['markdown'], { networkScrolls: 2 }), /networkScrolls only applies with 'network'/);
+  for (const networkScrolls of [-1, 51, 1.5, '2']) await assert.rejects(scrape(['network'], { networkScrolls }), /between 0 and 50/);
   await assert.rejects(scrape(['network'], { networkUrls: '*' }), /must be an array/);
   await assert.rejects(scrape(['network'], { networkUrls: Array(11).fill('*') }), /at most 10/);
   await assert.rejects(scrape(['network'], { networkUrls: [' '] }), /networkUrls\[0\] must be a non-empty/);
