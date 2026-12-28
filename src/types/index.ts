@@ -80,8 +80,8 @@ export interface ScrapePageOptions extends PageOptions {
   /** Load the page with a mobile viewport (390x844) and a mobile user agent. */
   mobile?: boolean;
   /**
-   * Maxun Cloud, required with the 'network' format: 1 to 10 URL patterns of
-   * the responses to return. `*` matches any characters; a pattern without `*`
+   * Maxun Cloud, for the 'network' format: 1 to 10 URL patterns of the responses
+   * to return. Leave it out to find the page's data requests automatically. `*` matches any characters; a pattern without `*`
    * must equal the full URL. Case-sensitive.
    */
   networkUrls?: string[];

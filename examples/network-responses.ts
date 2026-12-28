@@ -9,7 +9,7 @@ const maxun = new Maxun(); // reads MAXUN_API_KEY
 async function main() {
   const robot = await maxun.scrape('Quotes API', 'https://quotes.toscrape.com/scroll', {
     formats: ['network'],
-    pageOptions: { networkUrls: ['*/api/quotes*'] },
+    // pageOptions: { networkUrls: ['*/api/quotes*'] }, // only these; found automatically otherwise
   });
   const result = await robot.run();
 

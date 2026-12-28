@@ -21,8 +21,8 @@ export interface ScrapeOptions extends LlmOptions {
    * - 'summary': AI-generated summary of the page content
    * - 'screenshot-visible': Screenshot of visible viewport
    * - 'screenshot-fullpage': Full page screenshot
-   * - 'network': Responses the page loaded from URLs matching `pageOptions.networkUrls`,
-   *   e.g. the JSON APIs behind it (Maxun Cloud only)
+   * - 'network': The data the page loads in the background, e.g. from JSON APIs; found
+   *   automatically or picked by `pageOptions.networkUrls` (Maxun Cloud only)
    *
    * Default: ['markdown']
    */

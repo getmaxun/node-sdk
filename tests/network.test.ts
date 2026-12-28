@@ -26,9 +26,15 @@ test('formats and networkUrls are sent to the server', async () => {
   assert.deepEqual(meta.scrapeOptions, { networkUrls: ['*/api/*'], waitFor: 500 });
 });
 
+test('networkUrls is optional', async () => {
+  server.on('POST /robots', { status: 201, body: { data: robotRecord() } });
+  await scrape(['network']);
+  const { meta } = server.last('POST /robots').json;
+  assert.deepEqual(meta.formats, ['network']);
+  assert.equal(meta.scrapeOptions, undefined);
+});
+
 test('mistakes fail before any request', async () => {
-  await assert.rejects(scrape(['network']), /needs pageOptions\.networkUrls/);
-  await assert.rejects(scrape(['network'], { networkUrls: [] }), /needs pageOptions\.networkUrls/);
   await assert.rejects(scrape(['markdown'], { networkUrls: ['*'] }), /only applies with 'network'/);
   await assert.rejects(scrape(['network'], { networkUrls: '*' }), /must be an array/);
   await assert.rejects(scrape(['network'], { networkUrls: Array(11).fill('*') }), /at most 10/);

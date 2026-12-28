@@ -110,13 +110,10 @@ export function checkPageOptions<T extends PageOptions>(
   return Object.keys(options).some((key) => o[key] !== undefined) ? options : undefined;
 }
 
-/** The 'network' format and `pageOptions.networkUrls` only work together. */
+/** `pageOptions.networkUrls` only applies to the 'network' format. */
 export function checkNetworkOptions(formats: string[] | undefined, options: ScrapePageOptions | undefined): void {
   const wantsNetwork = (formats || []).includes('network');
   const hasPatterns = Boolean(options?.networkUrls?.length);
-  if (wantsNetwork && !hasPatterns) {
-    throw new TypeError("The 'network' format needs pageOptions.networkUrls, e.g. ['*/api/products*'].");
-  }
   if (!wantsNetwork && hasPatterns) {
     throw new TypeError("pageOptions.networkUrls only applies with 'network' in formats.");
   }

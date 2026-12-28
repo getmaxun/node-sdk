@@ -117,7 +117,6 @@ Many pages load their data from a JSON API. The `network` format returns those r
 ```javascript
 const robot = await maxun.scrape('Products', 'https://example.com/products', {
   formats: ['network'],
-  pageOptions: { networkUrls: ['*/api/products*'] },
 });
 const result = await robot.run();
 for (const { url, status, contentType, body, encoding } of result.network) {
@@ -125,11 +124,12 @@ for (const { url, status, contentType, body, encoding } of result.network) {
 }
 ```
 
-- `*` matches any characters. A pattern without `*` must equal the full URL, so start with `https://` or `*`. Matching is case-sensitive; 1 to 10 patterns.
+- Data requests (XHR/fetch calls answered with JSON, XML, CSV or text) are found automatically; known ads and analytics are left out.
+- To pick responses yourself, pass `pageOptions: { networkUrls: ['*/api/products*'] }`. `*` matches any characters. A pattern without `*` must equal the full URL, so start with `https://` or `*`. Matching is case-sensitive; 1 to 10 patterns.
 - Text bodies come back as is, everything else base64-encoded (`encoding` says which).
 - At most 20 responses, 2 MiB per body and 8 MiB in total. Anything left out is reported in `notices`.
-- An empty list means the page loaded nothing that matched. If the data arrives late, set `waitFor` or `waitForSelector`.
-- Costs 1 extra credit per page, also when nothing matched.
+- An empty list means nothing was captured, for example because the page has its data in the HTML. If the data arrives late, set `waitFor` or `waitForSelector`.
+- Costs 1 extra credit per page, also when nothing was captured.
 - Scrape robots only; crawl and search robots reject it.
 
 ## Crawl
@@ -212,7 +212,7 @@ Everything else in this README works on both Maxun Cloud and self-hosted Maxun (
 
 | Feature | SDK |
 |---|---|
-| Network responses | `maxun.scrape(name, url, { formats: ['network'], pageOptions: { networkUrls } })` |
+| Network responses | `maxun.scrape(name, url, { formats: ['network'] })` |
 | Search country and language filters | `maxun.search(name, query, { country, lang })` |
 | Search concurrency | `maxun.search(name, query, { mode: 'scrape', concurrency })` |
 | Search monitoring | `maxun.search(name, query, { monitor: true })`, `robot.setMonitoring()` on a search robot |
