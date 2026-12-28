@@ -285,6 +285,14 @@ export class Client {
     return body;
   }
 
+  /** Call the v1 API, which sits next to the SDK API. Maxun Cloud only. */
+  async requestV1<T = any>(method: 'GET' | 'POST', path: string, data?: unknown, params?: Record<string, unknown>): Promise<T> {
+    requireCloud(this, 'Recipes');
+    const url = `${this.baseUrl.replace(/\/+$/, '').replace(/\/sdk$/, '')}/v1${path}`;
+    const body = await this.request<T>({ method, url, ...(data !== undefined ? { data } : {}), ...(params ? { params } : {}) });
+    return body.data as T;
+  }
+
   /** Account info for this API key (email, plan, credits). */
   async getStatus(): Promise<Record<string, any>> {
     return await this.request({ method: 'GET', url: '/status' });

@@ -8,6 +8,7 @@ import { ExtractBuilder } from './builders/extract-builder';
 import { Crawl, CrawlCallOptions } from './crawl';
 import { Documents } from './documents';
 import { Extract, ExtractBuilderCallOptions, ExtractPromptCallOptions } from './extract';
+import { Recipes } from './recipes';
 import { Resource } from './resource';
 import { Robot } from './robot/robot';
 import { Scrape, ScrapeCallOptions } from './scrape';
@@ -92,6 +93,8 @@ export class Maxun {
   readonly extract: ExtractResource;
   readonly documents: Documents;
   readonly robots: Robots;
+  /** Ready-made monitors for a use case. Maxun Cloud only. */
+  readonly recipes: Recipes;
 
   constructor(config?: Config) {
     this.client = new Client(config);
@@ -131,6 +134,7 @@ export class Maxun {
     }) as ExtractCall);
     this.documents = new Documents(this.client);
     this.robots = new Robots(this.client);
+    this.recipes = new Recipes(this.client);
   }
 
   /** Account info for this API key. */

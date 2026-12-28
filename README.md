@@ -195,6 +195,7 @@ Everything else in this README works on both Maxun Cloud and self-hosted Maxun (
 | Search monitoring | `maxun.search(name, query, { monitor: true })`, `robot.setMonitoring()` on a search robot |
 | Documents from a URL | `maxun.documents.extract/parse(name, 'https://...')`, `robot.run({ documentUrl })` |
 | Replacing a robot's document | `robot.replaceDocument(file)` |
+| [Recipes](https://docs.maxun.dev/recipes) | `maxun.recipes` |
 | Custom JSON Schema | `schema` in `maxun.extract(...)` and `maxun.documents.extract(...)` |
 
 Some results are only filled in by Maxun Cloud and stay empty on self-hosted servers: `notices`/`isTruncated`, run error codes, `result.metadata` and `page.metadata`, and `result.crawlChanges` (per-page changes of monitored crawl and search robots; crawl `changedPages` is computed by the SDK when the server does not compare crawls). Maxun Cloud does not apply `smartQueries` passed to `robot.run()` (the SDK warns); set them on the robot instead.

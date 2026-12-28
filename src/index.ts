@@ -25,6 +25,11 @@ export type { SearchCreateOptions, SearchCallOptions } from './search';
 export { Documents } from './documents';
 export type { DocumentOptions, DocumentExtractOptions, DocumentParseOptions } from './documents';
 
+export { Recipes } from './recipes';
+export type {
+  RecipeTargetInput, RecipeCreateOptions, RecipeTargetHealth, RecipeJob, RecipeChange, RecipeChangeOptions,
+} from './recipes';
+
 export { Robot } from './robot/robot';
 export { RunResult } from './robot/run-result';
 export { Run } from './robot/run';
