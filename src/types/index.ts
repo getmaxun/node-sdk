@@ -432,12 +432,42 @@ export interface RunFormatDiff {
   changes: RunDiffChange[];
 }
 
+/** One record (list row, captured text group or json entry) that changed since the previous run. */
+export interface RecordChange {
+  /** The list, captured group or json array the record belongs to. */
+  group: string;
+  /** Batch scrape jobs: the page the record is on. */
+  url?: string;
+  status: 'added' | 'removed' | 'modified';
+  /** Field the record was matched by; null when it was matched by its whole content. */
+  keyField: string | null;
+  key: string | null;
+  changedFields: string[];
+  previous: Record<string, any> | null;
+  current: Record<string, any> | null;
+}
+
+export interface RecordDiff {
+  added: number;
+  removed: number;
+  modified: number;
+  /** Up to 500 changes; the counts cover all of them. */
+  changes: RecordChange[];
+  isTruncated: boolean;
+  /** Lists that were not read to the end; records missing from them are not reported. */
+  incompleteGroups: string[];
+}
+
 export interface RunDiffResult {
   runId: string;
   previousRunId: string | null;
   hasChanges: boolean;
   changedFormats: string[];
   diffs: RunFormatDiff[];
+  /** Maxun Cloud: records added, removed or modified (extract jobs, and the json format of scrape and batch jobs). */
+  recordDiff?: RecordDiff | null;
+  /** Maxun Cloud, batch scrape jobs: pages that could not be compared, and why. */
+  unchecked?: Array<{ url: string; reason: string }>;
   /** Crawl robots only: page URLs that were added, removed or changed. */
   pages?: ChangedPages;
 }
