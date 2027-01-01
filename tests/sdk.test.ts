@@ -503,9 +503,10 @@ describe('change monitoring', () => {
   });
 
   const [a, b] = PAGES_V1;
+  const c = { metadata: { url: 'https://e.com/c' }, markdown: 'C' };
   const timeout = { metadata: a.metadata, error: 'timeout' };
   const empty = { added: [], removed: [], changed: [] };
-  for (const { name, history, expected, markdownOnly } of [
+  for (const { name, history, expected, markdownOnly, nothingLoaded } of [
     { name: 'empty snapshots', history: [[null], []], expected: empty },
     { name: 'timeout', history: [[timeout, b], [a, b]], expected: empty },
     { name: 'recovery', history: [[a], [timeout], [a]], expected: empty },
@@ -513,8 +514,12 @@ describe('change monitoring', () => {
     { name: 'change after repeated errors', history: [[PAGES_V2[0]], [timeout], [timeout], [a]],
       expected: { ...empty, changed: [a.metadata.url] } },
     { name: 'new page after error', history: [[a], [timeout], []], expected: { ...empty, added: [a.metadata.url] } },
-    { name: 'removal after error', history: [[], [timeout], [a]], expected: { ...empty, removed: [a.metadata.url] } },
-    { name: 'removal alongside timeout', history: [[timeout], [a, b]], expected: { ...empty, removed: [b.metadata.url] } },
+    { name: 'empty crawl after error', nothingLoaded: true, history: [[], [timeout], [a]],
+      expected: { ...empty, removed: [a.metadata.url] } },
+    { name: 'only page times out', nothingLoaded: true, history: [[timeout], [a, b]],
+      expected: { ...empty, removed: [b.metadata.url] } },
+    { name: 'removal alongside timeout', history: [[timeout, c], [a, b, c]],
+      expected: { ...empty, removed: [b.metadata.url] } },
     { name: 'removal with fewer output formats', markdownOnly: true,
       history: [[a], [{ ...a, html: '<p>A one</p>' }, { ...b, html: '<p>B</p>' }]],
       expected: { ...empty, removed: [b.metadata.url] } },
@@ -530,7 +535,7 @@ describe('change monitoring', () => {
       const diff = await robot.getRunDiff('0');
       assert.deepEqual(result.changedPages, expected);
       assert.deepEqual(diff.pages, expected);
-      const changed = Object.values(expected).some((urls) => urls.length);
+      const changed = !nothingLoaded && Object.values(expected).some((urls) => urls.length);
       for (const comparison of [result, diff]) {
         assert.equal(comparison.hasChanges, changed);
         assert.deepEqual(comparison.changedFormats, changed ? ['markdown'] : []);

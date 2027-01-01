@@ -54,6 +54,9 @@ export function compareCrawl(runs: Run[], runId: string, current: any[]) {
 
   const prev = byUrl(crawlPages(older[0].serializableOutput?.crawl));
   const cur = byUrl(current);
+  // Formats come from every page this run loaded, even one left out below for lack of a baseline.
+  const loaded = [...cur.values()].filter((p) => !p.error);
+  const formats = COMPARABLE_FORMATS.filter((format) => loaded.some((p) => typeof p[format] === 'string'));
   for (const [url, page] of cur) {
     if (page.error) {
       cur.delete(url);
@@ -79,9 +82,6 @@ export function compareCrawl(runs: Run[], runId: string, current: any[]) {
   }
 
   const removed = [...prev.keys()].filter((url) => !cur.has(url)).sort();
-  // Use previous formats only when no current pages remain to report removals.
-  const pages = [...(cur.size ? cur : prev).values()];
-  const formats = COMPARABLE_FORMATS.filter((format) => pages.some((p) => typeof p[format] === 'string'));
   const changedFormats = formats.filter(
     (format) => normalize(documentFor(prev, format)) !== normalize(documentFor(cur, format))
   );
