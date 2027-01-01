@@ -502,6 +502,61 @@ describe('change monitoring', () => {
     assert.ok(removed.includes('A one') && removed.includes('## https://e.com/b'));
   });
 
+  const [a, b] = PAGES_V1;
+  const timeout = { metadata: a.metadata, error: 'timeout' };
+  const empty = { added: [], removed: [], changed: [] };
+  for (const { name, history, expected } of [
+    { name: 'empty snapshots', history: [[null], []], expected: empty },
+    { name: 'timeout', history: [[timeout, b], [a, b]], expected: empty },
+    { name: 'recovery', history: [[a], [timeout], [a]], expected: empty },
+    { name: 'no known baseline', history: [[a], [timeout]], expected: empty },
+    { name: 'change after repeated errors', history: [[PAGES_V2[0]], [timeout], [timeout], [a]],
+      expected: { ...empty, changed: [a.metadata.url] } },
+    { name: 'new page after error', history: [[a], [timeout], []], expected: { ...empty, added: [a.metadata.url] } },
+    { name: 'removal after error', history: [[], [timeout], [a]], expected: { ...empty, removed: [a.metadata.url] } },
+    { name: 'removal alongside timeout', history: [[timeout], [a, b]], expected: { ...empty, removed: [b.metadata.url] } },
+    { name: 'removal alongside recovery', history: [[a], [timeout, b]], expected: { ...empty, removed: [b.metadata.url] } },
+  ]) {
+    test(`crawl monitoring: ${name}`, async () => {
+      server.on('GET /robots/c1', { body: { data: robotRecord('c1', 'crawl', { compareRuns: true }) } });
+      server.on('POST /robots/c1/execute', { body: { data: { ...RUN_RESULT, runId: '0' } } });
+      const runs = history.map((pages, i) => crawlRun(String(i), new Date(10000 - i * 1000).toISOString(), pages));
+      server.on('GET /robots/c1/runs', { body: { data: runs } });
+      const robot = await maxun.robots.get('c1');
+      const result = await robot.run();
+      const diff = await robot.getRunDiff('0');
+      assert.deepEqual(result.changedPages, expected);
+      assert.deepEqual(diff.pages, expected);
+      const changed = Object.values(expected).some((urls) => urls.length);
+      for (const comparison of [result, diff]) {
+        assert.equal(comparison.hasChanges, changed);
+        assert.deepEqual(comparison.changedFormats, changed ? ['markdown'] : []);
+      }
+      assert.equal(diff.diffs.length, changed ? 1 : 0);
+      const lines = diff.diffs.flatMap((d) => d.changes);
+      if (expected.removed.includes(b.metadata.url)) {
+        assert.ok(lines.every((line) => !line.value.includes(a.metadata.url)));
+      }
+      if (expected.changed.length) {
+        assert.ok(lines.some((line) => line.removed && line.value.includes('A one')));
+      }
+    });
+  }
+
+  for (const status of ['failed', 'running']) {
+    test(`a ${status} crawl has no diff`, async () => {
+      server.on('GET /robots/c1', { body: { data: robotRecord('c1', 'crawl') } });
+      server.on('GET /robots/c1/runs', { body: { data: [
+        crawlRun('new', '2026-09-30T10:00:00Z', [], status),
+        crawlRun('old', '2026-09-29T10:00:00Z', PAGES_V1),
+      ] } });
+      const diff = await (await maxun.robots.get('c1')).getRunDiff('new');
+      assert.deepEqual(diff.pages, empty);
+      assert.equal(diff.hasChanges, false);
+      assert.deepEqual(diff.diffs, []);
+    });
+  }
+
   test('first crawl run and unchanged crawl runs report no changes', async () => {
     server.on('GET /robots/c1', { body: { data: robotRecord('c1', 'crawl', { compareRuns: true }) } });
     server.on('POST /robots/c1/execute', { body: { data: { ...RUN_RESULT, runId: 'new' } } });
