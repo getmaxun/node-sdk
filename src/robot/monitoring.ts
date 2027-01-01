@@ -78,9 +78,9 @@ export function compareCrawl(runs: Run[], runId: string, current: any[]) {
     cur.delete(url);
   }
 
-  // A removed page may be the last one with a given format.
   const removed = [...prev.keys()].filter((url) => !cur.has(url)).sort();
-  const pages = [...cur.values(), ...removed.map((url) => prev.get(url))];
+  // Use previous formats only when no current pages remain to report removals.
+  const pages = [...(cur.size ? cur : prev).values()];
   const formats = COMPARABLE_FORMATS.filter((format) => pages.some((p) => typeof p[format] === 'string'));
   const changedFormats = formats.filter(
     (format) => normalize(documentFor(prev, format)) !== normalize(documentFor(cur, format))

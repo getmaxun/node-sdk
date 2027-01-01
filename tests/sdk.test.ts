@@ -505,7 +505,7 @@ describe('change monitoring', () => {
   const [a, b] = PAGES_V1;
   const timeout = { metadata: a.metadata, error: 'timeout' };
   const empty = { added: [], removed: [], changed: [] };
-  for (const { name, history, expected } of [
+  for (const { name, history, expected, markdownOnly } of [
     { name: 'empty snapshots', history: [[null], []], expected: empty },
     { name: 'timeout', history: [[timeout, b], [a, b]], expected: empty },
     { name: 'recovery', history: [[a], [timeout], [a]], expected: empty },
@@ -515,6 +515,9 @@ describe('change monitoring', () => {
     { name: 'new page after error', history: [[a], [timeout], []], expected: { ...empty, added: [a.metadata.url] } },
     { name: 'removal after error', history: [[], [timeout], [a]], expected: { ...empty, removed: [a.metadata.url] } },
     { name: 'removal alongside timeout', history: [[timeout], [a, b]], expected: { ...empty, removed: [b.metadata.url] } },
+    { name: 'removal with fewer output formats', markdownOnly: true,
+      history: [[a], [{ ...a, html: '<p>A one</p>' }, { ...b, html: '<p>B</p>' }]],
+      expected: { ...empty, removed: [b.metadata.url] } },
     { name: 'removal alongside recovery', history: [[a], [timeout, b]], expected: { ...empty, removed: [b.metadata.url] } },
   ]) {
     test(`crawl monitoring: ${name}`, async () => {
@@ -523,7 +526,7 @@ describe('change monitoring', () => {
       const runs = history.map((pages, i) => crawlRun(String(i), new Date(10000 - i * 1000).toISOString(), pages));
       server.on('GET /robots/c1/runs', { body: { data: runs } });
       const robot = await maxun.robots.get('c1');
-      const result = await robot.run();
+      const result = await robot.run(markdownOnly ? { formats: ['markdown'] } : undefined);
       const diff = await robot.getRunDiff('0');
       assert.deepEqual(result.changedPages, expected);
       assert.deepEqual(diff.pages, expected);
@@ -535,7 +538,7 @@ describe('change monitoring', () => {
       assert.equal(diff.diffs.length, changed ? 1 : 0);
       const lines = diff.diffs.flatMap((d) => d.changes);
       if (expected.removed.includes(b.metadata.url)) {
-        assert.ok(lines.every((line) => !line.value.includes(a.metadata.url)));
+        assert.ok(lines.every((line) => !(line.added || line.removed) || !line.value.includes(a.metadata.url)));
       }
       if (expected.changed.length) {
         assert.ok(lines.some((line) => line.removed && line.value.includes('A one')));
