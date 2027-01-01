@@ -22,7 +22,7 @@ import { parseTime, requireCloud, warn } from '../utils';
 import { checkPageOptions } from '../page-options';
 import { RunResult } from './run-result';
 import { Run } from './run';
-import { changedPagesFrom, compareCrawl, crawlDiff, crawlPages, previousSuccessfulRun } from './monitoring';
+import { changedPagesFrom, compareCrawl, crawlDiff, crawlPages } from './monitoring';
 
 /** Robot types that support change monitoring (`search`: Maxun Cloud only). */
 export const MONITORABLE_TYPES: RobotType[] = ['scrape', 'crawl', 'extract', 'search'];
@@ -166,16 +166,13 @@ export class Robot {
     const current = runs.find((r) => r.runId === result.runId);
     const output: Record<string, any> = current?.serializableOutput || {};
     if ('_comparison' in output) return; // the server compared it
-    const previous = previousSuccessfulRun(runs, result.runId);
-    if (!previous) {
+    const currentPages = crawlPages(output.crawl);
+    const comparison = compareCrawl(runs, result.runId, currentPages.length ? currentPages : result.data?.crawlData || []);
+    if (!comparison) {
       result.changedPages = { added: [], removed: [], changed: [] };
       return;
     }
-    const currentPages = crawlPages(output.crawl);
-    const { changedFormats, pages } = compareCrawl(
-      crawlPages(previous.serializableOutput?.crawl),
-      currentPages.length ? currentPages : result.data?.crawlData || []
-    );
+    const { changedFormats, pages } = comparison;
     result.hasChanges = changedFormats.length > 0;
     result.changedFormats = changedFormats;
     result.changedPages = pages;
@@ -254,7 +251,7 @@ export class Robot {
       const current = runs.find((r) => r.runId === runId) || (await this.client.getRun(this.id, runId));
       const output: Record<string, any> = current.serializableOutput || {};
       if (!('_comparison' in output)) {
-        return crawlDiff(runId, previousSuccessfulRun(runs, runId), output.crawl, format);
+        return crawlDiff(runs, current, format);
       }
     }
     return await this.client.getRunDiff(this.id, runId, format);
